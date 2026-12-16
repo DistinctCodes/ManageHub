@@ -131,8 +131,13 @@ export class AuthController {
   async updateUserRole(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateUserRoleDto,
+    @CurrentUser() currentUser: RequestUser,
   ): Promise<{ id: string; role: UserRole }> {
-    const user = await this.authService.updateUserRole(id, dto.role);
+    const user = await this.authService.updateUserRole(
+      id,
+      dto.role,
+      currentUser.id,
+    );
     return { id: user.id, role: user.role };
   }
 }
