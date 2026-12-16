@@ -29,6 +29,10 @@ import { CreateLinkChallengeDto } from './dto/create-link-challenge.dto';
 import { VerifyLinkDto } from './dto/verify-link.dto';
 import { FundWalletDto } from './dto/fund-wallet.dto';
 import { Throttle } from '@nestjs/throttler';
+import { Delete } from '@nestjs/common';
+import { DeleteWalletDto } from './dto/delete-wallet.dto';
+import { assertWalletDeletable } from '../common/wallet-statement.util';
+import { BadRequestException } from '@nestjs/common';
 
 @ApiTags('wallets')
 @ApiBearerAuth()
@@ -154,5 +158,41 @@ export class WalletsController {
     );
     const view = await this.walletsService.getWalletStatus(userId);
     return WalletResponseDto.fromView(view);
+  }
+
+  @Delete('me')
+  @ApiOperation({ summary: "Close the current user's wallet (reason required)" })
+  async deleteMine(
+    @CurrentUser() currentUser: RequestUser,
+    @Body() dto: DeleteWalletDto,
+  ): Promise<{ deleted: true }> {
+    return this.closeWallet(currentUser.id, currentUser.id, dto.reason, 'self');
+  }
+
+  @Delete(':userId')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Admin-only: close a wallet (reason required, audited)' })
+  async deleteForUser(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: DeleteWalletDto,
+    @CurrentUser() currentUser: RequestUser,
+  ): Promise<{ deleted: true }> {
+    return this.closeWallet(userId, userId, dto.reason, `admin:${currentUser.id}`);
+  }
+
+  private async closeWallet(
+    userId: string,
+    ownerId: string,
+    reason: string,
+    actor: string,
+  ): Promise<{ deleted: true }> {
+    const view = await this.walletsService.getWalletStatus(userId);
+    assertWalletDeletable(view.account, ownerId);
+    if (view.balance !== 0) {
+      throw new BadRequestException('Wallet has a non-zero balance');
+    }
+    await this.walletsService.softDeleteWallet(userId, `[${actor}] ${reason}`);
+    return { deleted: true };
   }
 }
