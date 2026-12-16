@@ -5,9 +5,11 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { compare, hash } from 'bcrypt';
+import { compare, getRounds, hash } from 'bcrypt';
 import { JwtService } from '@nestjs/jwt';
 import { Raw, Repository } from 'typeorm';
+import { randomBytes } from 'crypto';
+import { BCRYPT_ROUNDS } from './password-hash.util';
 import { User } from './entities/user.entity';
 import { UserRole } from './enums/user-role.enum';
 import { RegisterDto } from './dto/register.dto';
@@ -21,7 +23,6 @@ import { RequestUser } from './interfaces/authenticated-request.interface';
  * the real hashes and the dummy comparison share it, so a lookup hit and a
  * miss cost the same amount of work.
  */
-const BCRYPT_ROUNDS = 12;
 
 /**
  * A bcrypt hash produced with the same cost factor as real password hashes.
@@ -35,7 +36,7 @@ const BCRYPT_ROUNDS = 12;
 let dummyPasswordHash: Promise<string> | undefined;
 function getDummyPasswordHash(): Promise<string> {
   dummyPasswordHash ??= hash(
-    Math.random().toString(36).slice(2),
+    randomBytes(32).toString('hex'),
     BCRYPT_ROUNDS,
   );
   return dummyPasswordHash;
@@ -101,6 +102,11 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
+    if (getRounds(user.passwordHash) < BCRYPT_ROUNDS) {
+      user.passwordHash = await hash(dto.password, BCRYPT_ROUNDS);
+      await this.users.update(user.id, { passwordHash: user.passwordHash });
+    }
+
     const lastLoginAt = new Date();
     await this.users.update(user.id, { lastLoginAt });
     user.lastLoginAt = lastLoginAt;
@@ -144,7 +150,7 @@ export class AuthService {
       throw new UnauthorizedException('Current password is incorrect');
     }
 
-    user.passwordHash = await hash(dto.newPassword, 12);
+    user.passwordHash = await hash(dto.newPassword, BCRYPT_ROUNDS);
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     const saved = await this.users.save(user);
     return this.issueToken(saved);
@@ -181,15 +187,15 @@ export class AuthService {
 
   async searchUsers(query: string): Promise<AuthUserDto[]> {
     const term = query.trim().toLowerCase();
-    if (!term) {
+    if (term.length < 2) {
       return [];
     }
 
     const users = await this.users.find({
       select: { id: true, email: true, role: true },
       where: {
-        email: Raw((alias) => `LOWER(${alias}) LIKE :search`, {
-          search: `%${term}%`,
+        email: Raw((alias) => `LOWER(${alias}) LIKE :search ESCAPE '\\'`, {
+          search: `%${term.replace(/[\\%_]/g, '\\$&')}%`,
         }),
       },
       order: { email: 'ASC' },
