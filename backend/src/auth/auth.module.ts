@@ -8,21 +8,35 @@ import { User } from './entities/user.entity';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtTokenVerifierService } from './jwt-token-verifier.service';
+import { jwtExpiresIn } from './auth-session.util';
+import { LoginAttemptsService } from './login-attempts.service';
+import { PasswordResetService } from './password-reset.service';
+import { PasswordResetController } from './password-reset.controller';
+import { PasswordResetToken } from './entities/password-reset-token.entity';
 
 @Global()
 @Module({
   imports: [
     TypeOrmModule.forFeature([User]),
+    TypeOrmModule.forFeature([PasswordResetToken]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         secret: config.get<string>('JWT_SECRET'),
+        signOptions: { expiresIn: jwtExpiresIn() as any },
       }),
     }),
   ],
-  controllers: [AuthController],
-  providers: [AuthService, JwtAuthGuard, RolesGuard, JwtTokenVerifierService],
+  controllers: [AuthController, PasswordResetController],
+  providers: [
+    AuthService,
+    JwtAuthGuard,
+    RolesGuard,
+    JwtTokenVerifierService,
+    LoginAttemptsService,
+    PasswordResetService,
+  ],
   exports: [JwtModule, JwtAuthGuard, RolesGuard, JwtTokenVerifierService],
 })
 export class AuthModule {}
