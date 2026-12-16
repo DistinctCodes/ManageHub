@@ -24,30 +24,36 @@ import { Roles } from './decorators/roles.decorator';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { RequestUser } from './interfaces/authenticated-request.interface';
 import { UserRole } from './enums/user-role.enum';
+import { withoutAccessToken } from './auth-response.util';
+import { jwtExpiresInMs } from './auth-session.util';
+import { LoginAttemptsService } from './login-attempts.service';
 
 const COOKIE_OPTIONS: CookieOptions = {
   httpOnly: true,
   sameSite: 'strict',
   secure: process.env.NODE_ENV === 'production',
   path: '/',
-  maxAge: 7 * 24 * 60 * 60 * 1000,
+  maxAge: jwtExpiresInMs(),
   ...(process.env.COOKIE_DOMAIN ? { domain: process.env.COOKIE_DOMAIN } : {}),
 } as const;
 
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly loginAttempts: LoginAttemptsService,
+  ) {}
 
   @Post('register')
   @ApiOperation({ summary: 'Register a local account and issue a JWT' })
   async register(
     @Body() dto: RegisterDto,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthResponseDto> {
+  ): Promise<Omit<AuthResponseDto, 'accessToken'>> {
     const result = await this.authService.register(dto);
     res.cookie('accessToken', result.accessToken, COOKIE_OPTIONS);
-    return result;
+    return withoutAccessToken(result);
   }
 
   @Post('login')
@@ -55,10 +61,12 @@ export class AuthController {
   async login(
     @Body() dto: LoginDto,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthResponseDto> {
-    const result = await this.authService.login(dto);
+  ): Promise<Omit<AuthResponseDto, 'accessToken'>> {
+    const result = await this.loginAttempts.run(dto.email, () =>
+      this.authService.login(dto),
+    );
     res.cookie('accessToken', result.accessToken, COOKIE_OPTIONS);
-    return result;
+    return withoutAccessToken(result);
   }
 
   @Get('users/search')
@@ -116,10 +124,10 @@ export class AuthController {
     @CurrentUser() currentUser: RequestUser,
     @Body() dto: ChangePasswordDto,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthResponseDto> {
+  ): Promise<Omit<AuthResponseDto, 'accessToken'>> {
     const result = await this.authService.changePassword(currentUser.id, dto);
     res.cookie('accessToken', result.accessToken, COOKIE_OPTIONS);
-    return result;
+    return withoutAccessToken(result);
   }
 
   @Patch('users/:id/role')
