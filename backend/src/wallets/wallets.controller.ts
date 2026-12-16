@@ -21,6 +21,8 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequestUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../auth/enums/user-role.enum';
+import { AdminActionLogService } from '../admin-audit/admin-action-log.service';
+import { AdminActionType } from '../admin-audit/admin-action-type.enum';
 import { WalletsService } from './wallets.service';
 import { WalletLinkIdempotencyService } from './wallet-link-idempotency.service';
 import { WalletResponseDto } from './dto/wallet-response.dto';
@@ -29,8 +31,6 @@ import { CreateLinkChallengeDto } from './dto/create-link-challenge.dto';
 import { VerifyLinkDto } from './dto/verify-link.dto';
 import { FundWalletDto } from './dto/fund-wallet.dto';
 import { Throttle } from '@nestjs/throttler';
-import { AdminActionLogService } from '../admin-audit/admin-action-log.service';
-import { AdminActionType } from '../admin-audit/admin-action-type.enum';
 
 @ApiTags('wallets')
 @ApiBearerAuth()
