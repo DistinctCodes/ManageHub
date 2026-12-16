@@ -21,6 +21,7 @@ import { PaymentsGateway } from './payments.gateway';
 import { PaymentRailRegistry } from './payment-rail-registry';
 import { withTimeout } from './utils/with-timeout';
 import { MetricsService } from '../common/metrics.service';
+import { CRON_LOCK_KEYS, withCronLock } from '../common/cron-lock.util';
 import {
   outboundRequestHeaders,
   withRequestId,
@@ -108,7 +109,15 @@ export class ReconciliationService {
   ) {}
 
   @Cron(CronExpression.EVERY_5_MINUTES)
-  async handleCron(): Promise<void> {
+  async handleCron(locked = false): Promise<void> {
+    if (!locked) {
+      await withCronLock(
+        this.paymentRepository.manager?.connection,
+        CRON_LOCK_KEYS.reconciliation,
+        () => this.handleCron(true),
+      );
+      return;
+    }
     if (this.isRunning) {
       this.logger.warn(
         withRequestId(
