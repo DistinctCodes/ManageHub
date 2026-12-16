@@ -23,6 +23,10 @@ export class User {
   @Column({ type: 'enum', enum: UserRole, default: UserRole.USER })
   role: UserRole;
 
+  /** Set when an admin suspends the account; null means active (#2230). */
+  @Column({ type: 'timestamptz', name: 'disabled_at', nullable: true })
+  disabledAt: Date | null;
+
   /**
    * Invalidation counter embedded in every issued JWT (issue #1965).
    * `JwtTokenVerifierService` rejects any token whose `tokenVersion` claim
