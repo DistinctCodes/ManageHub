@@ -8,6 +8,7 @@ import { Repository } from 'typeorm';
 import { WalletKeyAccessLog } from '../wallets/entities/wallet-key-access-log.entity';
 import { MeteredUsageEvent } from '../credits/entities/metered-usage-event.entity';
 import { MetricsService } from '../common/metrics.service';
+import { CRON_LOCK_KEYS, withCronLock } from '../common/cron-lock.util';
 import {
   outboundRequestHeaders,
   withRequestId,
@@ -76,7 +77,15 @@ export class RetentionService {
   ) {}
 
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
-  async handleCron(): Promise<void> {
+  async handleCron(locked = false): Promise<void> {
+    if (!locked) {
+      await withCronLock(
+        this.accessLogRepository.manager?.connection,
+        CRON_LOCK_KEYS.retention,
+        () => this.handleCron(true),
+      );
+      return;
+    }
     if (this.config.get<string>('DATA_RETENTION_ENABLED', 'true') !== 'true') {
       return;
     }
