@@ -132,8 +132,10 @@ export class PaymentsAdminController {
   @ApiResponse({ status: 200, type: PaymentResponseDto })
   async forceReconcile(
     @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() currentUser: RequestUser,
   ): Promise<PaymentResponseDto> {
     const payment = await this.reconciliationService.forceReconcileNow(id);
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.PAYMENT_FORCE_RECONCILE, targetType: 'Payment', targetId: id, detail: `status=${payment.status}` });
     return toPaymentResponse(payment, this.refundsService);
   }
 
@@ -205,6 +207,7 @@ export class PaymentsAdminController {
       dto.reason,
       currentUser.id,
     );
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.PAYMENT_REFUND, targetType: 'Payment', targetId: id, detail: `amount=${dto.amount}; reason=${dto.reason}` });
     return {
       payment: await toPaymentResponse(payment, this.refundsService),
       refund: refund as unknown as RefundResponseDto,
