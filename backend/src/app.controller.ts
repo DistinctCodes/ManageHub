@@ -1,13 +1,11 @@
-import { Controller, Get, Header, Res } from '@nestjs/common';
+import { Controller, Get, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { AppService } from './app.service';
-import { MetricsService } from './common/metrics.service';
 
 @Controller()
 export class AppController {
   constructor(
     private readonly appService: AppService,
-    private readonly metrics: MetricsService,
   ) {}
 
   /**
@@ -22,11 +20,5 @@ export class AppController {
       res.status(503);
     }
     return health;
-  }
-
-  @Get('metrics')
-  @Header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')
-  getMetrics(): string {
-    return this.metrics.renderPrometheus();
   }
 }
