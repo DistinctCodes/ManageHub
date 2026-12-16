@@ -78,7 +78,6 @@ export class PaymentWebhookController {
     @Req() req: RawBodyRequest,
     @Headers('x-payment-signature') signature?: string,
     @Headers('x-payment-timestamp') timestamp?: string,
-    @Headers('x-payment-event-id') eventId?: string,
   ): Promise<{ received: boolean; contractVersion: string }> {
     const rawBody = req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
     const rawPayloadHash = PaymentConfirmationService.hashPayload(rawBody);
@@ -143,7 +142,9 @@ export class PaymentWebhookController {
     // Idempotency (issue #1938): the event id (or the payload hash when the
     // provider sends none) is claimed in Redis. A duplicate inside the
     // window is acknowledged without being applied a second time.
-    const idempotencyKey = eventId ?? rawPayloadHash;
+    // Keyed on the signed body hash, never the unsigned x-payment-event-id
+    // header (#2248), so a changed header cannot defeat deduplication.
+    const idempotencyKey = rawPayloadHash;
     const firstSeen = await this.replay.claimEvent(idempotencyKey);
     if (!firstSeen) {
       return {
@@ -160,6 +161,8 @@ export class PaymentWebhookController {
         rawPayloadHash,
       );
     } catch (err) {
+      // Release the claim so the provider's retry is applied (#2247).
+      await this.replay.releaseEvent(idempotencyKey);
       // A validly signed, well-formed webhook that still failed to apply
       // must not vanish (issue #1811) — send it to the dead-letter queue
       // for manual review before surfacing the error to the provider.
