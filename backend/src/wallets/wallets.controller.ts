@@ -29,6 +29,8 @@ import { CreateLinkChallengeDto } from './dto/create-link-challenge.dto';
 import { VerifyLinkDto } from './dto/verify-link.dto';
 import { FundWalletDto } from './dto/fund-wallet.dto';
 import { Throttle } from '@nestjs/throttler';
+import { AdminActionLogService } from '../admin-audit/admin-action-log.service';
+import { AdminActionType } from '../admin-audit/admin-action-type.enum';
 
 @ApiTags('wallets')
 @ApiBearerAuth()
@@ -38,6 +40,7 @@ export class WalletsController {
   constructor(
     private readonly walletsService: WalletsService,
     private readonly idempotency: WalletLinkIdempotencyService,
+    private readonly audit: AdminActionLogService,
   ) {}
 
   @Get('me')
@@ -152,6 +155,7 @@ export class WalletsController {
       dto.reason,
       currentUser.id,
     );
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.WALLET_FUND, targetType: 'User', targetId: userId, detail: `amount=${dto.amount}; reason=${dto.reason}` });
     const view = await this.walletsService.getWalletStatus(userId);
     return WalletResponseDto.fromView(view);
   }
