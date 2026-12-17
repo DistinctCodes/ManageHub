@@ -36,6 +36,10 @@ export class JwtTokenVerifierService {
       throw new UnauthorizedException('Token subject no longer exists');
     }
 
+    if (user.disabledAt) {
+      throw new UnauthorizedException('Account is suspended');
+    }
+
     const tokenVersion = payload.tokenVersion ?? 0;
     if (tokenVersion !== user.tokenVersion) {
       throw new UnauthorizedException('Token has been revoked');

@@ -404,3 +404,36 @@ export type {
   ReconciliationMetrics,
   ReconciliationRun,
 } from "@/lib/payments-api";
+
+// ── manual credit actions ────────────────────────────────────────────────
+
+export interface AdjustCreditsInput {
+  userId: string;
+  /** Signed integer in minor units. */
+  delta: number;
+  currency: string;
+  reference: string;
+  reason: string;
+}
+
+export function adjustCredits(input: AdjustCreditsInput): Promise<unknown> {
+  return request("/credits/admin/adjustments", {
+    service: "admin",
+    method: "POST",
+    body: input,
+  });
+}
+
+export function markPaymentAsTopUp(paymentId: string): Promise<unknown> {
+  return request(
+    `/credits/admin/payments/${encodeURIComponent(paymentId)}/top-up`,
+    { service: "admin", method: "POST" },
+  );
+}
+
+export function sweepPayments(): Promise<unknown> {
+  return request("/credits/admin/payments/sweep", {
+    service: "admin",
+    method: "POST",
+  });
+}

@@ -68,7 +68,9 @@ export function exportAdminAuditToCsv(entries: AdminAuditEntry[]): string {
  * edge instead of silently exporting the wrong window.
  */
 export function parseAuditDate(value: string, field: string): Date {
-  const parsed = new Date(value);
+  // A date-only `to` covers the whole day, so the range stays inclusive.
+  const endOfDay = field === 'to' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const parsed = new Date(endOfDay ? `${value}T23:59:59.999Z` : value);
   if (Number.isNaN(parsed.getTime())) {
     throw new Error(`Invalid "${field}" date: "${value}"`);
   }

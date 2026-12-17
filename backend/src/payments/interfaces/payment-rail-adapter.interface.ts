@@ -62,4 +62,7 @@ export interface PaymentRailAdapter {
    * not the source of truth for "was this refund accepted" (the ledger is).
    */
   refund(providerReference: string, amount: number): Promise<void>;
+
+  /** Voids the open provider checkout/escrow for a cancelled payment (#2249). */
+  cancel?(providerReference: string): Promise<void>;
 }

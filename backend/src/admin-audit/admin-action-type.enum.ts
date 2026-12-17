@@ -15,6 +15,13 @@ export enum AdminActionType {
   SETTLEMENT_BATCH_EXECUTE = 'settlement_batch_execute',
 
   /**
+   * Recorded by `POST /credits/admin/settlement/batches/:id/approve` when a
+   * second admin approves a batch above the dual-approval threshold; `detail`
+   * is the batch mode and the target is the SettlementBatch id.
+   */
+  SETTLEMENT_BATCH_APPROVE = 'settlement_batch_approve',
+
+  /**
    * Recorded by `POST /credits/admin/settlement/batches/:id/retry` when an
    * operator re-queues that batch's FAILED payouts and advances the batch
    * again. Existing payout idempotency keys are reused, so a rail transfer
@@ -77,4 +84,17 @@ export enum AdminActionType {
    * was read.
    */
   AUDIT_EXPORT = 'audit_export',
+  PAYMENT_REFUND = 'payment_refund',
+  PAYMENT_FORCE_RECONCILE = 'payment_force_reconcile',
+  WALLET_FUND = 'wallet_fund',
+  LEDGER_ACCOUNT_CREATE = 'ledger_account_create',
+  LEDGER_ACCOUNT_UPDATE = 'ledger_account_update',
+  CREDIT_ADJUST = 'credit_adjust',
+  SPLIT_CONFIG_CREATE = 'split_config_create',
+  SPLIT_CONFIG_REPLACE_RECIPIENTS = 'split_config_replace_recipients',
+  PAYMENT_SPLIT_ATTACH = 'payment_split_attach',
+  PAYMENT_TOP_UP_MARK = 'payment_top_up_mark',
+  PAYMENT_CREDIT_SWEEP = 'payment_credit_sweep',
+  SETTLEMENT_RUN = 'settlement_run',
+  SETTLEMENT_BATCH_CREATE = 'settlement_batch_create',
 }

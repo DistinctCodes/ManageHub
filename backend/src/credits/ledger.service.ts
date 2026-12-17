@@ -12,6 +12,10 @@ import {
   sumMinorUnits,
 } from '../payments/utils/minor-units';
 import { LedgerAccount } from './entities/ledger-account.entity';
+import {
+  assertAccountNotFrozen,
+  INTEGRITY_BATCH_SIZE,
+} from './ledger-guards.util';
 import { LedgerEntry } from './entities/ledger-entry.entity';
 import { LedgerTransaction } from './entities/ledger-transaction.entity';
 import { LedgerAccountKind } from './enums/ledger-account-kind.enum';
@@ -405,31 +409,53 @@ export class LedgerService {
    * be O(1) — this is what proves the cache is honest.
    */
   async checkIntegrity(currency?: string): Promise<LedgerIntegrityReport> {
-    const accounts = await this.accountRepository.find({
-      where: currency ? { currency: currency.toUpperCase() } : {},
-    });
+    // Walk accounts in bounded id-ordered batches and aggregate entries per
+    // batch in SQL, so memory stays flat however large the ledger is (#2255).
+    const balanceDrift: LedgerIntegrityReport['balanceDrift'] = [];
+    let accountsChecked = 0;
+    for (let skip = 0; ; skip += INTEGRITY_BATCH_SIZE) {
+      const accounts = await this.accountRepository.find({
+        where: currency ? { currency: currency.toUpperCase() } : {},
+        order: { id: 'ASC' },
+        skip,
+        take: INTEGRITY_BATCH_SIZE,
+      });
+      if (accounts.length === 0) {
+        break;
+      }
+      accountsChecked += accounts.length;
 
-    const derivedRows = await this.entryRepository
-      .createQueryBuilder('entry')
-      .select('entry.account_id', 'accountId')
-      .addSelect(
-        `COALESCE(SUM(CASE WHEN entry.direction = 'CREDIT' ` +
-          `THEN entry.amount ELSE -entry.amount END), 0)`,
-        'derived',
-      )
-      .groupBy('entry.account_id')
-      .getRawMany<{ accountId: string; derived: string }>();
-    const derivedByAccount = new Map(
-      derivedRows.map((row) => [row.accountId, Number(row.derived)]),
-    );
+      const derivedRows = await this.entryRepository
+        .createQueryBuilder('entry')
+        .select('entry.account_id', 'accountId')
+        .addSelect(
+          `COALESCE(SUM(CASE WHEN entry.direction = 'CREDIT' ` +
+            `THEN entry.amount ELSE -entry.amount END), 0)`,
+          'derived',
+        )
+        .where('entry.account_id IN (:...ids)', {
+          ids: accounts.map((account) => account.id),
+        })
+        .groupBy('entry.account_id')
+        .getRawMany<{ accountId: string; derived: string }>();
+      const derivedByAccount = new Map(
+        derivedRows.map((row) => [row.accountId, Number(row.derived)]),
+      );
 
-    const balanceDrift = accounts
-      .map((account) => ({
-        accountId: account.id,
-        materialized: account.balance,
-        derived: derivedByAccount.get(account.id) ?? 0,
-      }))
-      .filter((row) => row.materialized !== row.derived);
+      for (const account of accounts) {
+        const derived = derivedByAccount.get(account.id) ?? 0;
+        if (account.balance !== derived) {
+          balanceDrift.push({
+            accountId: account.id,
+            materialized: account.balance,
+            derived,
+          });
+        }
+      }
+      if (accounts.length < INTEGRITY_BATCH_SIZE) {
+        break;
+      }
+    }
 
     const unbalancedRows = await this.entryRepository
       .createQueryBuilder('entry')
@@ -452,7 +478,7 @@ export class LedgerService {
       .getRawMany<{ transactionId: string; debits: string; credits: string }>();
 
     return {
-      accountsChecked: accounts.length,
+      accountsChecked,
       balanceDrift,
       unbalancedTransactions: unbalancedRows.map((row) => ({
         transactionId: row.transactionId,
@@ -640,13 +666,9 @@ export class LedgerService {
             `but the transaction is in ${input.currency}`,
         );
       }
+      assertAccountNotFrozen(account);
       if (delta >= 0 || account.kind !== LedgerAccountKind.USER) {
         continue;
-      }
-      if (account.frozen) {
-        throw new ConflictException(
-          `Ledger account ${accountId} is frozen and cannot be debited`,
-        );
       }
       const resulting = account.balance + delta;
       if (resulting < -account.overdraftLimit) {

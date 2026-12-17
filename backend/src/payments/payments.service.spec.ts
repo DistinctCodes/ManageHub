@@ -214,6 +214,24 @@ describe('PaymentsService', () => {
       expect(railAdapter.initiate).not.toHaveBeenCalled();
     });
 
+    it('re-attempts the provider when a stuck INITIATED payment is replayed', async () => {
+      repository.findOne.mockResolvedValueOnce({
+        id: 'p-1',
+        userId: 'user-1',
+        bookingId: 'booking-1',
+        amount: 5000,
+        currency: 'USD',
+        rail: PaymentRail.FIAT,
+        status: PaymentStatus.INITIATED,
+        providerReference: null,
+      } as unknown as Payment);
+
+      const result = await service.initiate('user-1', 'key-1', makeDto());
+
+      expect(railAdapter.initiate).toHaveBeenCalledTimes(1);
+      expect(result.status).toBe(PaymentStatus.AWAITING_CONFIRMATION);
+    });
+
     it('rejects when the same Idempotency-Key is replayed with a different payload', async () => {
       const existing = {
         id: 'p-1',
@@ -376,6 +394,29 @@ describe('PaymentsService', () => {
       repository.find.mockResolvedValueOnce([]);
       await service.findAll({ id: 'admin-1', role: UserRole.ADMIN });
       expect(repository.find).toHaveBeenCalledWith();
+    });
+  });
+});
+
+describe('PaymentsService.findAllPage date bounds', () => {
+  it('treats a date-only `to` as the end of that day', async () => {
+    const query: any = {};
+    for (const method of ['orderBy', 'addOrderBy', 'take', 'andWhere', 'addSelect']) {
+      query[method] = jest.fn(() => query);
+    }
+    query.getMany = jest.fn(async () => []);
+    query.getRawAndEntities = jest.fn(async () => ({ entities: [], raw: [] }));
+    const service = new PaymentsService(
+      { createQueryBuilder: () => query } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+
+    await service.findAllPage({ id: 'a', role: 'admin' } as any, { to: '2026-01-31' });
+
+    expect(query.andWhere).toHaveBeenCalledWith('payment.createdAt <= :to', {
+      to: new Date('2026-01-31T23:59:59.999Z'),
     });
   });
 });

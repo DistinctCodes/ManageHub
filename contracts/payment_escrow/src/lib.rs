@@ -111,6 +111,7 @@ fn refund_escrow(
     escrow_id: &BytesN<32>,
     payer: &Address,
 ) -> Result<i128, Error> {
+    bump_instance_ttl(env);
     let key = DataKey::Escrow(payer.clone(), escrow_id.clone());
     let mut escrow: Escrow = env
         .storage()
@@ -158,6 +159,7 @@ impl PaymentEscrowContract {
     /// instance, so no later caller can front-run `initialize`.
     pub fn __constructor(env: Env, admin: Address) {
         env.storage().instance().set(&DataKey::Admin, &admin);
+        bump_instance_ttl(&env);
     }
 
     /// Compatibility no-op for deployment scripts that still call
@@ -198,6 +200,7 @@ impl PaymentEscrowContract {
 
     /// Step one of an admin transfer: nominate `new_admin`.
     pub fn propose_admin(env: Env, new_admin: Address) -> Result<(), Error> {
+        bump_instance_ttl(&env);
         let admin = load_admin(&env)?;
         admin.require_auth();
         env.storage()
@@ -212,6 +215,7 @@ impl PaymentEscrowContract {
 
     /// Step two of an admin transfer: the nominee accepts.
     pub fn accept_admin(env: Env) -> Result<(), Error> {
+        bump_instance_ttl(&env);
         let pending: Address = env
             .storage()
             .instance()
@@ -230,6 +234,7 @@ impl PaymentEscrowContract {
 
     /// Cancel a pending admin transfer. Current admin only.
     pub fn cancel_admin_transfer(env: Env) -> Result<(), Error> {
+        bump_instance_ttl(&env);
         let admin = load_admin(&env)?;
         admin.require_auth();
         if !env.storage().instance().has(&DataKey::PendingAdmin) {
@@ -274,6 +279,7 @@ impl PaymentEscrowContract {
 
     /// Admin-only: allow `token` to be escrowed (#2163).
     pub fn add_allowed_token(env: Env, token: Address) -> Result<(), Error> {
+        bump_instance_ttl(&env);
         let admin = load_admin(&env)?;
         admin.require_auth();
         env.storage()
@@ -284,6 +290,7 @@ impl PaymentEscrowContract {
 
     /// Admin-only: remove `token` from the allow-list (#2163).
     pub fn remove_allowed_token(env: Env, token: Address) -> Result<(), Error> {
+        bump_instance_ttl(&env);
         let admin = load_admin(&env)?;
         admin.require_auth();
         env.storage().instance().remove(&DataKey::AllowedToken(token));
@@ -314,6 +321,7 @@ impl PaymentEscrowContract {
         amount: i128,
         token: Address,
     ) -> Result<(), Error> {
+        bump_instance_ttl(&env);
         payer.require_auth();
 
         if env
@@ -376,6 +384,7 @@ impl PaymentEscrowContract {
     /// party whose funds are locked — may authorize a release (CT-72).
     /// `payer` locates the (payer, escrow_id)-keyed record (#2162).
     pub fn release(env: Env, escrow_id: BytesN<32>, payer: Address) -> Result<(), Error> {
+        bump_instance_ttl(&env);
         let key = DataKey::Escrow(payer, escrow_id.clone());
         let mut escrow: Escrow = env
             .storage()
@@ -419,6 +428,7 @@ impl PaymentEscrowContract {
         payer: Address,
         amount: i128,
     ) -> Result<(), Error> {
+        bump_instance_ttl(&env);
         let key = DataKey::Escrow(payer, escrow_id.clone());
         let mut escrow: Escrow = env
             .storage()
@@ -527,7 +537,6 @@ mod escrow_test {
         );
         let client = PaymentEscrowContractClient::new(&env, &contract_id);
 
-        let admin = Address::generate(&env);
         client.initialize(&admin);
 
         let token_admin = Address::generate(&env);
@@ -555,6 +564,27 @@ mod escrow_test {
 
     fn escrow_id(env: &Env, seed: u8) -> BytesN<32> {
         BytesN::from_array(env, &[seed; 32])
+    }
+
+    /// Without the bumps the instance would expire after the default TTL.
+    #[test]
+    fn config_survives_a_ledger_advance() {
+        use soroban_sdk::testutils::Ledger;
+        let f = setup();
+        f.env.as_contract(&f.token, || {
+            f.env
+                .storage()
+                .instance()
+                .extend_ttl(INSTANCE_TTL_EXTEND_TO, INSTANCE_TTL_EXTEND_TO);
+        });
+        f.env
+            .ledger()
+            .with_mut(|l| l.sequence_number += 10 * DAY_IN_LEDGERS);
+
+        let id = escrow_id(&f.env, 9);
+        f.client
+            .create(&id, &f.payer, &f.beneficiary, &100, &f.token);
+        assert_eq!(f.client.get_status(&id, &f.payer), 1);
     }
 
     /// create locks the funds in the contract; release pays the beneficiary.

@@ -2,7 +2,8 @@ import { ConflictException } from '@nestjs/common';
 
 /** #2082: map a Postgres unique violation (23505) on email to a 409. */
 export function rethrowEmailConflict(err: unknown): never {
-  if ((err as { code?: string })?.code === '23505') {
+  const e = err as { code?: string; driverError?: { code?: string } };
+  if (e?.code === '23505' || e?.driverError?.code === '23505') {
     throw new ConflictException('Email is already registered');
   }
   throw err;

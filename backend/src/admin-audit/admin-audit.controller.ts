@@ -4,6 +4,7 @@ import {
   Get,
   Query,
   StreamableFile,
+  UnprocessableEntityException,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -23,6 +24,7 @@ import { UserRole } from '../auth/enums/user-role.enum';
 import { AdminActionLogService } from './admin-action-log.service';
 import { AdminActionLogResponseDto } from './dto/admin-action-log.response.dto';
 import { AdminActionType } from './admin-action-type.enum';
+import { listingPage, parseEnumFilter } from '../common/listing-query.util';
 import {
   ADMIN_AUDIT_EXPORT_MAX_ROWS,
   exportAdminAuditToCsv,
@@ -51,9 +53,16 @@ export class AdminAuditController {
       'required.',
   })
   async list(
-    @Query('action') action?: AdminActionType,
+    @Query('action') action?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ): Promise<AdminActionLogResponseDto[]> {
-    const logs = await this.audit.list(action);
+    const { skip, take } = listingPage(page, pageSize);
+    const logs = await this.audit.list(
+      parseEnumFilter(action, Object.values(AdminActionType), 'action'),
+      skip,
+      take,
+    );
     return logs.map((log) => AdminActionLogResponseDto.fromEntity(log));
   }
 
@@ -64,7 +73,7 @@ export class AdminAuditController {
     description:
       `Streams the same rows as GET /admin/audit/actions as a CSV file, ` +
       `optionally narrowed to an inclusive [from, to] date range and/or a ` +
-      `single action type. Capped at ${ADMIN_AUDIT_EXPORT_MAX_ROWS} rows, ` +
+      `single action type. Returns 422 above ${ADMIN_AUDIT_EXPORT_MAX_ROWS} rows; ` +
       `newest first. The export itself is recorded as an audit event.`,
   })
   @ApiQuery({
@@ -108,8 +117,22 @@ export class AdminAuditController {
       from: fromDate,
       to: toDate,
       action,
-      limit: ADMIN_AUDIT_EXPORT_MAX_ROWS,
+      // One extra row tells a full export apart from a truncated one.
+      limit: ADMIN_AUDIT_EXPORT_MAX_ROWS + 1,
     });
+    if (logs.length > ADMIN_AUDIT_EXPORT_MAX_ROWS) {
+      if (currentUser) {
+        await this.audit.record({
+          actorId: currentUser.id,
+          action: AdminActionType.AUDIT_EXPORT,
+          targetType: 'AdminActionLog',
+          detail: `rejected: more than ${ADMIN_AUDIT_EXPORT_MAX_ROWS} rows`,
+        });
+      }
+      throw new UnprocessableEntityException(
+        `More than ${ADMIN_AUDIT_EXPORT_MAX_ROWS} actions match; narrow the from/to range`,
+      );
+    }
     const csv = exportAdminAuditToCsv(logs);
 
     if (currentUser) {

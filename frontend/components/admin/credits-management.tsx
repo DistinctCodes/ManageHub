@@ -1,76 +1,85 @@
 // components/admin/credits-management.tsx
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { Sliders, ArrowUpRight, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { UserPicker } from '@/components/admin/entity-pickers';
+import { adjustCredits, markPaymentAsTopUp, sweepPayments } from '@/lib/admin-api';
+import { minorUnitDecimals } from '@/lib/utils';
 
 export default function AdminCreditsManagement() {
   const [userId, setUserId] = useState('');
   const [userEmail, setUserEmail] = useState('');
   const [adjustmentAmount, setAdjustmentAmount] = useState('');
   const [adjustmentReason, setAdjustmentReason] = useState('');
+  const [currency, setCurrency] = useState('USD');
   const [paymentId, setPaymentId] = useState('');
-  const [topUpAmount, setTopUpAmount] = useState('');
-  const [loading, setLoading] = useState(false);
+  // Kept until success or an edit, so a retry cannot post twice.
+  const reference = useRef<string | null>(null);
 
-  const handleManualAdjustment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    try {
-      const res = await fetch('/credits/admin/adjustments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, amount: parseFloat(adjustmentAmount), reason: adjustmentReason }),
-      });
-      if (!res.ok) throw new Error('Failed to process manual adjustment.');
+  const onError = (err: Error) => toast.error(err.message);
+
+  const adjustment = useMutation({
+    mutationFn: adjustCredits,
+    onSuccess: () => {
       toast.success('Manual credit adjustment applied successfully.');
+      reference.current = null;
       setUserId('');
       setUserEmail('');
       setAdjustmentAmount('');
       setAdjustmentReason('');
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Failed to process manual adjustment.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handlePaymentTopUp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    try {
-      const res = await fetch(`/credits/admin/payments/${paymentId}/top-up`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount: parseFloat(topUpAmount) }),
-      });
-      if (!res.ok) throw new Error('Failed to trigger payment top-up.');
-      toast.success('Payment top-up triggered successfully.');
+    },
+    onError,
+  });
+  const topUp = useMutation({
+    mutationFn: markPaymentAsTopUp,
+    onSuccess: () => {
+      toast.success('Payment marked as a credit top-up.');
       setPaymentId('');
-      setTopUpAmount('');
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Failed to trigger payment top-up.');
-    } finally {
-      setLoading(false);
-    }
+    },
+    onError,
+  });
+  const sweep = useMutation({
+    mutationFn: sweepPayments,
+    onSuccess: () => toast.success('Payment sweep executed successfully.'),
+    onError,
+  });
+  const loading = adjustment.isPending || topUp.isPending || sweep.isPending;
+
+  const edit = (set: (value: string) => void) => (value: string) => {
+    reference.current = null;
+    set(value);
   };
 
-  const handleTriggerSweep = async () => {
-    if (!confirm('Are you sure you want to trigger a global payment sweep?')) return;
-    setLoading(true);
-    try {
-      const res = await fetch('/credits/admin/payments/sweep', {
-        method: 'POST',
-      });
-      if (!res.ok) throw new Error('Failed to execute payment sweep.');
-      toast.success('Payment sweep executed successfully.');
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : 'Failed to execute payment sweep.');
-    } finally {
-      setLoading(false);
+  const handleManualAdjustment = (e: React.FormEvent) => {
+    e.preventDefault();
+    const delta = Math.round(
+      Number(adjustmentAmount) * 10 ** minorUnitDecimals(currency),
+    );
+    if (!delta) {
+      toast.error('Enter a non-zero amount.');
+      return;
     }
+    reference.current ??= `adjustment-${crypto.randomUUID()}`;
+    adjustment.mutate({
+      userId,
+      delta,
+      currency,
+      reason: adjustmentReason,
+      reference: reference.current,
+    });
+  };
+
+  const handlePaymentTopUp = (e: React.FormEvent) => {
+    e.preventDefault();
+    topUp.mutate(paymentId);
+  };
+
+  const handleTriggerSweep = () => {
+    if (!confirm('Are you sure you want to trigger a global payment sweep?')) return;
+    sweep.mutate();
   };
 
   return (
@@ -92,6 +101,7 @@ export default function AdminCreditsManagement() {
               value={userId}
               selectedLabel={userEmail || null}
               onSelect={(user) => {
+                reference.current = null;
                 setUserId(user.id);
                 setUserEmail(user.email);
               }}
@@ -101,9 +111,20 @@ export default function AdminCreditsManagement() {
               <input
                 id="adjustment-amount"
                 type="number"
-                step="0.01"
+                step="any"
                 value={adjustmentAmount}
-                onChange={(e) => setAdjustmentAmount(e.target.value)}
+                onChange={(e) => edit(setAdjustmentAmount)(e.target.value)}
+                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="adjustment-currency" className="block text-sm font-medium text-gray-700">Currency</label>
+              <input
+                id="adjustment-currency"
+                value={currency}
+                onChange={(e) => edit(setCurrency)(e.target.value.toUpperCase())}
+                maxLength={3}
                 className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
                 required
               />
@@ -114,7 +135,7 @@ export default function AdminCreditsManagement() {
                 id="adjustment-reason"
                 type="text"
                 value={adjustmentReason}
-                onChange={(e) => setAdjustmentReason(e.target.value)}
+                onChange={(e) => edit(setAdjustmentReason)(e.target.value)}
                 className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
                 required
               />
@@ -148,24 +169,12 @@ export default function AdminCreditsManagement() {
                   required
                 />
               </div>
-              <div>
-                <label htmlFor="top-up-amount" className="block text-sm font-medium text-gray-700">Top-Up Amount</label>
-                <input
-                  id="top-up-amount"
-                  type="number"
-                  step="0.01"
-                  value={topUpAmount}
-                  onChange={(e) => setTopUpAmount(e.target.value)}
-                  className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md text-sm"
-                  required
-                />
-              </div>
               <button
                 type="submit"
                 disabled={loading}
                 className="w-full px-4 py-2 bg-indigo-600 text-white rounded-md text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
               >
-                Trigger Top-Up
+                Mark as Top-Up
               </button>
             </form>
           </div>

@@ -14,6 +14,10 @@ import { PaymentStatus } from './enums/payment-status.enum';
 import { assertValidTransition } from './payment-state-machine';
 import { PaymentRailRegistry } from './payment-rail-registry';
 import { PaymentsGateway } from './payments.gateway';
+import { MetricsService } from '../common/metrics.service';
+import { createHash } from 'crypto';
+import { RefundExecutionStatus } from './refund-execution.util';
+import { reverseCreditsForRefund } from './refund-reversal.util';
 import { retryWithBackoff } from './utils/retry-with-backoff';
 import {
   addMinorUnits,
@@ -29,6 +33,8 @@ const REFUNDABLE_STATUSES: ReadonlySet<PaymentStatus> = new Set([
 export interface RefundResult {
   payment: Payment;
   refund: Refund;
+  /** True when an Idempotency-Key replay returned the original refund. */
+  replayed?: boolean;
 }
 
 /**
@@ -48,6 +54,7 @@ export class RefundsService {
     private readonly refundRepository: Repository<Refund>,
     private readonly railRegistry: PaymentRailRegistry,
     private readonly gateway: PaymentsGateway,
+    private readonly metrics?: MetricsService,
   ) {}
 
   async getRefundedAmounts(paymentIds: string[]): Promise<Map<string, number>> {
@@ -74,6 +81,7 @@ export class RefundsService {
     amount: number,
     reason: string,
     actorId: string | null,
+    idempotencyKey?: string,
   ): Promise<RefundResult> {
     try {
       assertPositiveMinorUnits(amount, 'Refund amount');
@@ -86,10 +94,31 @@ export class RefundsService {
       throw new BadRequestException('Refund reason is required');
     }
 
-    const { payment, refund } =
-      await this.paymentRepository.manager.transaction(async (manager) =>
-        this.bookRefund(manager, paymentId, amount, reason, actorId),
+    // Refused before anything is booked: the provider could not be told what
+    // to refund. A missing payment is reported by bookRefund below.
+    const target = await this.paymentRepository.findOne({
+      where: { id: paymentId },
+    });
+    if (target && !target.providerReference) {
+      throw new UnprocessableEntityException(
+        'Payment has no provider reference; refund it manually with the provider',
       );
+    }
+
+    const { payment, refund, replayed } =
+      await this.paymentRepository.manager.transaction(async (manager) =>
+        this.bookRefund(
+          manager,
+          paymentId,
+          amount,
+          reason,
+          actorId,
+          idempotencyKey,
+        ),
+      );
+    if (replayed) {
+      return { payment, refund };
+    }
 
     this.gateway.emitPaymentUpdate(payment.id, payment.status);
 
@@ -106,7 +135,19 @@ export class RefundsService {
             .refund(payment.providerReference ?? '', amount),
         { maxAttempts: 3, baseDelayMs: 50, maxDelayMs: 500 },
       );
+      refund.status = RefundExecutionStatus.SUCCEEDED;
+      refund.providerReference = payment.providerReference ?? null;
+      await this.refundRepository.update(refund.id, {
+        status: refund.status,
+        providerReference: refund.providerReference,
+      });
     } catch (error) {
+      refund.status = RefundExecutionStatus.FAILED;
+      refund.lastError = error instanceof Error ? error.message : String(error);
+      await this.refundRepository.update(refund.id, {
+        status: refund.status,
+        lastError: refund.lastError,
+      });
       this.logger.error(
         `Refund ${refund.id} was booked but the provider call failed after retries: ` +
           (error instanceof Error ? error.message : String(error)),
@@ -122,6 +163,7 @@ export class RefundsService {
     amount: number,
     reason: string,
     actorId: string | null,
+    idempotencyKey?: string,
   ): Promise<RefundResult> {
     const payment = await manager
       .getRepository(Payment)
@@ -137,6 +179,23 @@ export class RefundsService {
       throw new UnprocessableEntityException(
         `Payment in status ${payment.status} cannot be refunded`,
       );
+    }
+
+    const requestHash = createHash('sha256')
+      .update(JSON.stringify([amount, reason]))
+      .digest('hex');
+    if (idempotencyKey) {
+      const prior = await manager
+        .getRepository(Refund)
+        .findOne({ where: { paymentId, idempotencyKey } });
+      if (prior) {
+        if (prior.requestHash !== requestHash) {
+          throw new UnprocessableEntityException(
+            'Idempotency-Key was already used with a different request body',
+          );
+        }
+        return { payment, refund: prior, replayed: true };
+      }
     }
 
     const alreadyRefunded = await manager
@@ -159,8 +218,16 @@ export class RefundsService {
       amount,
       reason,
       actorId,
+      idempotencyKey: idempotencyKey ?? null,
+      requestHash: idempotencyKey ? requestHash : null,
     });
     const savedRefund = await manager.getRepository(Refund).save(refund);
+    await reverseCreditsForRefund(manager, {
+      paymentId,
+      refundId: savedRefund.id,
+      refundAmount: amount,
+      paymentAmount: payment.amount,
+    });
 
     const nextStatus =
       addMinorUnits(refundedSoFar, amount) >= payment.amount
@@ -168,7 +235,13 @@ export class RefundsService {
         : PaymentStatus.PARTIALLY_REFUNDED;
 
     if (nextStatus !== payment.status) {
-      assertValidTransition(payment.status, nextStatus);
+      assertValidTransition(payment.status, nextStatus, {
+        paymentId: payment.id,
+        source: 'refund',
+        logger: this.logger,
+        metrics: this.metrics,
+      });
+      this.metrics?.recordPaymentTransition(payment.status, nextStatus);
       payment.status = nextStatus;
     }
     const savedPayment = await manager.getRepository(Payment).save(payment);

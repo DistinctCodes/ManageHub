@@ -174,6 +174,7 @@ export class CreditsController {
   }
 
   @Get('accounts')
+  @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Your own credit accounts' })
   @ApiResponse({ status: 200, type: [LedgerAccountResponseDto] })
   async myAccounts(
