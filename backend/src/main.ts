@@ -6,7 +6,9 @@ import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { setupSwagger } from './common/swagger';
 import { AllExceptionsFilter } from './common/http-exception.filter';
+import { CORS_EXPOSED_HEADERS } from './common/cors-exposed-headers';
 import { isOriginAllowed, resolveAllowedOrigins } from './common/cors';
+import { CORS_METHODS } from './common/cors-methods';
 import { WsCorsIoAdapter } from './common/ws-cors.io-adapter';
 import {
   GracefulShutdownServer,
@@ -136,7 +138,7 @@ async function bootstrap() {
       callback(new Error(rejection), false);
     },
     credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'OPTIONS'],
+    methods: CORS_METHODS,
     allowedHeaders: [
       'Content-Type',
       'Authorization',
@@ -145,6 +147,7 @@ async function bootstrap() {
       'X-Request-Id',
       'X-Correlation-Id',
     ],
+    exposedHeaders: CORS_EXPOSED_HEADERS,
   });
 
   // Swagger is a development tool and is off in production unless

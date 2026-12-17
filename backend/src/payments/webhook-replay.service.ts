@@ -90,6 +90,19 @@ export class WebhookReplayService implements OnModuleDestroy {
     }
   }
 
+  /** Releases a claim so a retry of a failed delivery is processed (#2247). */
+  async releaseEvent(eventId: string): Promise<void> {
+    try {
+      await this.getClient().del(`payment-webhook:seen:${eventId}`);
+    } catch (error) {
+      this.logger.warn(
+        `Could not release webhook claim (${eventId}): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
   async onModuleDestroy(): Promise<void> {
     if (this.client) {
       try {

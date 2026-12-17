@@ -1,11 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import Redis from 'ioredis';
 import { SorobanRailStatus } from './payments/soroban/soroban-rail-status';
 
 @Injectable()
-export class AppService {
+export class AppService implements OnModuleDestroy {
+  private readonly logger = new Logger(AppService.name);
+  private redisClient?: Redis;
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly config: ConfigService,
@@ -15,8 +18,8 @@ export class AppService {
   async getHealth(): Promise<{
     status: 'ok' | 'degraded' | 'unhealthy';
     dependencies: {
-      postgres: { status: 'up' | 'down'; detail?: string };
-      redis: { status: 'up' | 'down'; detail?: string };
+      postgres: { status: 'up' | 'down' };
+      redis: { status: 'up' | 'down' };
       soroban:
         | { status: 'disabled' | 'up' }
         | { status: 'down'; detail: string };
@@ -40,27 +43,24 @@ export class AppService {
     return { status, dependencies: { postgres, redis, soroban } };
   }
 
-  private async checkPostgres(): Promise<{
-    status: 'up' | 'down';
-    detail?: string;
-  }> {
+  async onModuleDestroy(): Promise<void> {
+    this.redisClient?.disconnect();
+  }
+
+  private async checkPostgres(): Promise<{ status: 'up' | 'down' }> {
     try {
       await this.dataSource.query('SELECT 1');
       return { status: 'up' };
     } catch (error) {
-      return {
-        status: 'down',
-        detail:
-          error instanceof Error ? error.message : 'Postgres connection failed',
-      };
+      this.logger.warn(
+        `Postgres health check failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return { status: 'down' };
     }
   }
 
-  private async checkRedis(): Promise<{
-    status: 'up' | 'down';
-    detail?: string;
-  }> {
-    const client = new Redis({
+  private async checkRedis(): Promise<{ status: 'up' | 'down' }> {
+    this.redisClient ??= new Redis({
       host: this.config.get<string>('REDIS_HOST', 'localhost'),
       port: this.config.get<number>('REDIS_PORT', 6379),
       password: this.config.get<string>('REDIS_PASSWORD') || undefined,
@@ -69,22 +69,19 @@ export class AppService {
       maxRetriesPerRequest: 1,
     });
 
+    const client = this.redisClient;
+
     try {
-      await client.connect();
+      if (client.status === 'wait' || client.status === 'end') {
+        await client.connect();
+      }
       await client.ping();
-      await client.quit();
       return { status: 'up' };
     } catch (error) {
-      try {
-        await client.disconnect();
-      } catch {
-        // best effort cleanup
-      }
-      return {
-        status: 'down',
-        detail:
-          error instanceof Error ? error.message : 'Redis connection failed',
-      };
+      this.logger.warn(
+        `Redis health check failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return { status: 'down' };
     }
   }
 }

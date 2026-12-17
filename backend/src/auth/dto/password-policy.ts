@@ -96,3 +96,23 @@ export function IsNotCommonPassword(validationOptions?: ValidationOptions) {
     });
   };
 }
+
+/** Limits the UTF-8 byte length, which is what bcrypt truncates on. */
+export function MaxBytes(max: number, validationOptions?: ValidationOptions) {
+  return function (object: object, propertyName: string): void {
+    registerDecorator({
+      name: 'maxBytes',
+      target: object.constructor,
+      propertyName,
+      options: validationOptions,
+      validator: {
+        validate(value: unknown): boolean {
+          return typeof value === 'string' && Buffer.byteLength(value, 'utf8') <= max;
+        },
+        defaultMessage(args: ValidationArguments): string {
+          return `${args.property} must be at most ${max} bytes`;
+        },
+      },
+    });
+  };
+}

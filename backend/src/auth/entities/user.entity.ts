@@ -17,11 +17,33 @@ export class User {
   @Column({ type: 'varchar', length: 255 })
   email: string;
 
+  @Column({ type: 'timestamp', name: 'email_verified_at', nullable: true })
+  emailVerifiedAt: Date | null;
+
+  @Column({
+    type: 'varchar',
+    name: 'email_verification_token_hash',
+    nullable: true,
+    select: false,
+  })
+  emailVerificationTokenHash: string | null;
+
+  @Column({
+    type: 'timestamp',
+    name: 'email_verification_expires_at',
+    nullable: true,
+  })
+  emailVerificationExpiresAt: Date | null;
+
   @Column({ type: 'varchar', name: 'password_hash' })
   passwordHash: string;
 
   @Column({ type: 'enum', enum: UserRole, default: UserRole.USER })
   role: UserRole;
+
+  /** Set when an admin suspends the account; null means active (#2230). */
+  @Column({ type: 'timestamptz', name: 'disabled_at', nullable: true })
+  disabledAt: Date | null;
 
   /**
    * Invalidation counter embedded in every issued JWT (issue #1965).

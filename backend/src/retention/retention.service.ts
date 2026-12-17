@@ -8,6 +8,7 @@ import { Repository } from 'typeorm';
 import { WalletKeyAccessLog } from '../wallets/entities/wallet-key-access-log.entity';
 import { MeteredUsageEvent } from '../credits/entities/metered-usage-event.entity';
 import { MetricsService } from '../common/metrics.service';
+import { CRON_LOCK_KEYS, withCronLock } from '../common/cron-lock.util';
 import {
   outboundRequestHeaders,
   withRequestId,
@@ -16,6 +17,7 @@ import {
   RetentionFailureAlert,
   runRetentionWithAlerting,
 } from './retention-alerting.util';
+import { pruneExtraRetentionTables } from './retention-extra-prune.helper';
 import {
   buildRetentionDryRunResult,
   DryRunResult,
@@ -28,6 +30,8 @@ export interface RetentionSummary {
   dryRun: boolean;
   walletKeyAccessLogSampleIds: string[];
   meteredUsageEventsSampleIds: string[];
+  /** #2238: rows pruned (or that would be, in dry-run) from the extra tables. */
+  extraTables?: Record<string, number>;
 }
 
 export interface RetentionRunOptions {
@@ -76,7 +80,15 @@ export class RetentionService {
   ) {}
 
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
-  async handleCron(): Promise<void> {
+  async handleCron(locked = false): Promise<void> {
+    if (!locked) {
+      await withCronLock(
+        this.accessLogRepository.manager?.connection,
+        CRON_LOCK_KEYS.retention,
+        () => this.handleCron(true),
+      );
+      return;
+    }
     if (this.config.get<string>('DATA_RETENTION_ENABLED', 'true') !== 'true') {
       return;
     }
@@ -119,6 +131,12 @@ export class RetentionService {
 
     const dryRun = options.dryRun ?? false;
     const batchSize = this.resolveBatchSize(options.batchSize);
+    const extraTables = await pruneExtraRetentionTables(
+      this.accessLogRepository.manager,
+      cutoff,
+      batchSize,
+      dryRun,
+    );
 
     if (dryRun) {
       const accessPreview = await this.previewOlderThan(
@@ -138,6 +156,7 @@ export class RetentionService {
         dryRun: true,
         walletKeyAccessLogSampleIds: accessPreview.sampleIds,
         meteredUsageEventsSampleIds: usagePreview.sampleIds,
+        extraTables,
       };
     }
 
@@ -163,6 +182,7 @@ export class RetentionService {
       dryRun: false,
       walletKeyAccessLogSampleIds: [],
       meteredUsageEventsSampleIds: [],
+      extraTables,
     };
   }
 

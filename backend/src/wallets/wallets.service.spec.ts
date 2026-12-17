@@ -371,7 +371,7 @@ describe('WalletsService', () => {
 
     it('reports an unprovisioned wallet as such, with a zero balance', async () => {
       const { manager } = makeStatusManager(null, 0);
-      transaction.mockImplementationOnce((cb: any) => cb(manager));
+      transaction.mockImplementationOnce((_level: string, cb: any) => cb(manager));
 
       const status = await service.getWalletStatus('user-1');
 
@@ -383,7 +383,7 @@ describe('WalletsService', () => {
       // Soft-deleted accounts are filtered out by the query itself, so the
       // lookup yields no account and the ledger is never aggregated.
       const { manager, ledgerQueryBuilder } = makeStatusManager(null, 0);
-      transaction.mockImplementationOnce((cb: any) => cb(manager));
+      transaction.mockImplementationOnce((_level: string, cb: any) => cb(manager));
 
       const status = await service.getWalletStatus('user-1');
 
@@ -395,90 +395,26 @@ describe('WalletsService', () => {
       const account = makeAccount();
       const { manager, accountQueryBuilder, ledgerQueryBuilder } =
         makeStatusManager(account, 5000);
-      transaction.mockImplementationOnce((cb: any) => cb(manager));
+      transaction.mockImplementationOnce((_level: string, cb: any) => cb(manager));
 
       const status = await service.getWalletStatus('user-1');
 
       expect(status).toEqual({ account, balance: 5000, currency: 'XLM' });
-      expect(accountQueryBuilder.setLock).toHaveBeenCalledWith(
-        'pessimistic_write',
-      );
+      expect(accountQueryBuilder.setLock).not.toHaveBeenCalled();
       expect(ledgerQueryBuilder.getRawOne).toHaveBeenCalledTimes(1);
     });
 
-    it('serializes concurrent balance reads around an interleaved writer', async () => {
-      const account = makeAccount();
-      const events: string[] = [];
-      let balance = 100;
-      let releaseFirstAggregate!: () => void;
-      let firstAggregateStarted!: () => void;
-      const firstAggregateStartedPromise = new Promise<void>((resolve) => {
-        firstAggregateStarted = resolve;
-      });
-      const firstAggregateRelease = new Promise<void>((resolve) => {
-        releaseFirstAggregate = resolve;
-      });
-      const { manager, ledgerQueryBuilder } = makeStatusManager(
-        account,
-        balance,
-        events,
+    it('does not block a writer while a balance read is in flight', async () => {
+      const { manager, accountQueryBuilder } = makeStatusManager(
+        makeAccount(),
+        100,
       );
-      ledgerQueryBuilder.getRawOne.mockImplementation(async () => {
-        const snapshot = balance;
-        events.push(`ledger-aggregate:${snapshot}`);
-        const aggregateCount = events.filter((event) =>
-          event.startsWith('ledger-aggregate:'),
-        ).length;
-        if (aggregateCount === 1) {
-          firstAggregateStarted();
-          await firstAggregateRelease;
-        }
-        return { balance: String(snapshot) };
-      });
+      transaction.mockImplementation((_level: string, cb: any) => cb(manager));
 
-      let queue = Promise.resolve();
-      const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
-        const run = queue.then(work);
-        queue = run.then(
-          () => undefined,
-          () => undefined,
-        );
-        return run;
-      };
-      transaction.mockImplementation((cb: any) => enqueue(() => cb(manager)));
-      const interleaveWrite = () =>
-        enqueue(async () => {
-          events.push('writer-lock');
-          balance = 200;
-          events.push('writer-commit');
-        });
+      await service.getWalletStatus('user-1');
 
-      const first = service.getWalletStatus('user-1');
-      await firstAggregateStartedPromise;
-      const write = interleaveWrite();
-      const second = service.getWalletStatus('user-1');
-      releaseFirstAggregate();
-      const [firstStatus, , secondStatus] = (await Promise.all([
-        first,
-        write,
-        second,
-      ])) as [WalletStatusView, unknown, WalletStatusView];
-
-      expect(firstStatus.balance).toBe(100);
-      expect(secondStatus.balance).toBe(200);
-      expect(events).toEqual([
-        'account-lock',
-        'account-where',
-        'account-read',
-        'ledger-aggregate:100',
-        'writer-lock',
-        'writer-commit',
-        'account-lock',
-        'account-where',
-        'account-read',
-        'ledger-aggregate:200',
-      ]);
-      expect(transaction).toHaveBeenCalledTimes(2);
+      expect(accountQueryBuilder.setLock).not.toHaveBeenCalled();
+      expect(transaction).toHaveBeenCalledWith('REPEATABLE READ', expect.any(Function));
     });
   });
 
@@ -998,5 +934,40 @@ describe('WalletsService', () => {
       ).rejects.toThrow(ConflictException);
       expect(accountRepo.save).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('WalletsService custodial to external upgrade', () => {
+  it('is refused while the custodial balance is not zero', async () => {
+    const accountQueryBuilder: any = {
+      setLock: () => accountQueryBuilder,
+      where: () => accountQueryBuilder,
+      getOne: async () => makeAccount(),
+    };
+    const ledgerQueryBuilder: any = {
+      select: () => ledgerQueryBuilder,
+      where: () => ledgerQueryBuilder,
+      getRawOne: async () => ({ balance: '500' }),
+    };
+    const save = jest.fn();
+    const manager = {
+      getRepository: (entity: unknown) => ({
+        createQueryBuilder: () =>
+          entity === WalletAccount ? accountQueryBuilder : ledgerQueryBuilder,
+        save,
+      }),
+    };
+    const service = new WalletsService(
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+
+    await expect(
+      (service as any).upsertExternalWallet(manager, 'user-1', 'GNEW', {}),
+    ).rejects.toThrow(ConflictException);
+    expect(save).not.toHaveBeenCalled();
   });
 });

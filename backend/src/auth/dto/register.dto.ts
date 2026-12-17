@@ -1,7 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsString, MinLength } from 'class-validator';
 import {
   IsNotCommonPassword,
+  MaxBytes,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
 } from './password-policy';
@@ -16,10 +17,10 @@ export class RegisterDto {
   @MinLength(PASSWORD_MIN_LENGTH)
   // bcrypt ignores bytes past 72, so an unbounded "long" password would
   // collide with any other password sharing its 72-byte prefix (issue #1954).
-  @MaxLength(PASSWORD_MAX_LENGTH, {
+  @MaxBytes(PASSWORD_MAX_LENGTH, {
     message:
-      'password must be at most 72 characters (longer values are truncated ' +
-      'by the hash function and would collide with shorter ones)',
+      'password must be at most 72 bytes (accented characters and emoji take ' +
+      'several; the hash function ignores anything longer)',
   })
   @IsNotCommonPassword()
   password: string;

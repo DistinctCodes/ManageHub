@@ -42,6 +42,21 @@ async function toPaymentResponse(
   return PaymentResponseDto.fromEntity(payment, totals.get(payment.id) ?? 0);
 }
 
+/** Same as toPaymentResponse, with one refund-total query for the whole list. */
+export async function toPaymentResponses(
+  payments: Payment[],
+  refundsService?: RefundsService,
+): Promise<PaymentResponseDto[]> {
+  const totals = await refundsService?.getRefundedAmounts(
+    payments.map((payment) => payment.id),
+  );
+  return payments.map((payment) =>
+    totals
+      ? PaymentResponseDto.fromEntity(payment, totals.get(payment.id) ?? 0)
+      : PaymentResponseDto.fromEntity(payment),
+  );
+}
+
 @ApiTags('payments')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
@@ -107,11 +122,7 @@ export class PaymentsController {
       to: query.to,
     });
     return {
-      data: await Promise.all(
-        page.items.map((payment) =>
-          toPaymentResponse(payment, this.refundsService),
-        ),
-      ),
+      data: await toPaymentResponses(page.items, this.refundsService),
       nextCursor: page.nextCursor,
     };
   }
@@ -149,19 +160,11 @@ export class PaymentsController {
     );
     if (!hasQuery) {
       const payments = await this.paymentsService.findAll(currentUser);
-      return Promise.all(
-        payments.map((payment) =>
-          toPaymentResponse(payment, this.refundsService),
-        ),
-      );
+      return toPaymentResponses(payments, this.refundsService);
     }
     const page = await this.paymentsService.findAll(currentUser, query);
     return {
-      items: await Promise.all(
-        page.items.map((payment) =>
-          toPaymentResponse(payment, this.refundsService),
-        ),
-      ),
+      items: await toPaymentResponses(page.items, this.refundsService),
       total: page.total,
     };
   }

@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import { Payment } from './entities/payment.entity';
 
 export const PAYMENT_PAGE_DEFAULT_LIMIT = 25;
@@ -17,15 +18,18 @@ export interface PaymentCursorPage<T> {
   nextCursor: string | null;
 }
 
-export function encodePaymentCursor(payment: Payment): string {
+export function encodePaymentCursor(
+  payment: Payment,
+  preciseCreatedAt: string = payment.createdAt.toISOString(),
+): string {
   return Buffer.from(
-    `${payment.createdAt.toISOString()}|${payment.id}`,
+    `${preciseCreatedAt}|${payment.id}`,
     'utf8',
   ).toString('base64url');
 }
 
 export function decodePaymentCursor(cursor: string): {
-  createdAt: Date;
+  createdAt: string;
   id: string;
 } {
   const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
@@ -34,8 +38,9 @@ export function decodePaymentCursor(cursor: string): {
   const id = separator === -1 ? '' : decoded.slice(separator + 1);
   const createdAt = new Date(rawCreatedAt);
 
-  if (!id || Number.isNaN(createdAt.getTime())) {
+  if (!isUUID(id) || Number.isNaN(createdAt.getTime())) {
     throw new BadRequestException('cursor is not a valid pagination cursor');
   }
-  return { createdAt, id };
+  // The original text goes to Postgres so microseconds survive.
+  return { createdAt: rawCreatedAt, id };
 }

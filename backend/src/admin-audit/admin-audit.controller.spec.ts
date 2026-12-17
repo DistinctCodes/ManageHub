@@ -128,4 +128,25 @@ describe('AdminAuditController', () => {
     ).rejects.toThrow(BadRequestException);
     expect(audit.listForExport).not.toHaveBeenCalled();
   });
+
+  it('includes the whole day of a date-only `to`', async () => {
+    await controller.export(undefined, '2026-01-31', undefined, undefined);
+
+    expect(audit.listForExport.mock.calls[0][0].to).toEqual(
+      new Date('2026-01-31T23:59:59.999Z'),
+    );
+  });
+
+  it('rejects a truncated export and records that', async () => {
+    audit.listForExport.mockResolvedValueOnce(
+      Array.from({ length: 10_001 }, () => makeLog()),
+    );
+
+    await expect(
+      controller.export(undefined, undefined, undefined, { id: 'admin-1' } as any),
+    ).rejects.toThrow('narrow');
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: expect.stringContaining('rejected') }),
+    );
+  });
 });
