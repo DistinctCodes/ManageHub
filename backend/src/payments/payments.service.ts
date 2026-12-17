@@ -225,7 +225,7 @@ export class PaymentsService {
       : DEFAULT_PAGE_SIZE;
     const offsetSource =
       filters.offset ??
-      (filters.page ? (filters.page - 1) * (limitSource ?? DEFAULT_PAGE_SIZE) : 0);
+      (filters.page ? (filters.page - 1) * take : 0);
     const requestedOffset = Number(offsetSource);
     const skip = Number.isFinite(requestedOffset)
       ? Math.max(Math.floor(requestedOffset), 0)
@@ -286,6 +286,8 @@ export class PaymentsService {
       .createQueryBuilder('payment')
       .orderBy('payment.createdAt', 'DESC')
       .addOrderBy('payment.id', 'DESC')
+      // Full precision: a JS Date would truncate to milliseconds.
+      .addSelect('payment.createdAt::text', 'cursor_created_at')
       .take(limit + 1);
 
     if (currentUser.role !== UserRole.ADMIN) {
@@ -308,14 +310,20 @@ export class PaymentsService {
       );
     }
 
-    const rows = await query.getMany();
+    const { entities: rows, raw } = await query.getRawAndEntities();
     const hasMore = rows.length > limit;
     const items = hasMore ? rows.slice(0, limit) : rows;
     const last = items[items.length - 1];
 
     return {
       items,
-      nextCursor: hasMore && last ? encodePaymentCursor(last) : null,
+      nextCursor:
+        hasMore && last
+          ? encodePaymentCursor(
+              last,
+              raw.find((row) => row.payment_id === last.id)?.cursor_created_at,
+            )
+          : null,
     };
   }
 
