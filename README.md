@@ -134,7 +134,9 @@ Open `http://localhost:3000` in your browser.
 
 ### Production frontend/API host setup
 
-The frontend middleware verifies the `accessToken` cookie on protected pages.
+The frontend middleware only checks that the `accessToken` cookie exists (it holds
+no signing secret); `GET /auth/me` and the API decide roles and revocation. If the
+cookie cannot be seen on the frontend host, set `SESSION_COOKIE_VISIBLE=false`.
 When the API uses a different hostname, either configure a same-origin proxy
 (`NEXT_PUBLIC_API_URL=https://app.example.com/api` and
 `API_PROXY_TARGET=https://api.example.com` on the frontend), or set the

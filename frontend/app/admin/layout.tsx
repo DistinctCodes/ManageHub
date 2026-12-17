@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Landmark } from "lucide-react";
 import { Providers } from "@/lib/providers/providers";
 import { AdminBreadcrumbs } from "@/components/admin/admin-breadcrumbs";
+import { RequireAdmin } from "@/components/admin/require-admin";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { UserMenu } from "@/components/auth/user-menu";
 
@@ -38,7 +39,7 @@ export default function AdminLayout({
           </aside>
           <main className="min-w-0 flex-1">
             <AdminBreadcrumbs />
-            {children}
+            <RequireAdmin>{children}</RequireAdmin>
           </main>
         </div>
       </div>

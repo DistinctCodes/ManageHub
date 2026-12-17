@@ -30,6 +30,9 @@ export default function NewPaymentPage() {
       );
       setPaymentId(payment.id);
       toast.success("Payment initiated");
+      if (payment.checkoutUrl?.startsWith("https://")) {
+        window.location.assign(payment.checkoutUrl);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Payment failed");
     } finally {
@@ -101,7 +104,12 @@ export default function NewPaymentPage() {
 
       {paymentId ? (
         <div className="mt-6 rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
-          Payment created: <code className="font-mono">{paymentId}</code>. Use
+          Payment created: <code className="font-mono">{paymentId}</code>.
+          {rail === "STELLAR_EXTERNAL" ? " Sign the transaction in your Stellar wallet to complete it." : null}
+          {rail === "STELLAR_CUSTODIAL" ? " It is signed by your custodial wallet; nothing else to sign." : null}{" "}
+          <a className="underline" href={`/payments/return?paymentId=${paymentId}`}>
+            Check payment status
+          </a> Use
           the Idempotency-Key for retries; continue the flow from the payments
           API to confirm or pay.
         </div>

@@ -16,7 +16,7 @@ vi.mock("@/lib/stores/use-session-bootstrap", () => ({
 }));
 
 /**
- * JWT_SECRET verification works server-side only, so the client relies on
+ * The client relies on
  * `GET /auth/me` to learn the signed-in user (and role). The bootstrap hook is
  * mocked above, and each test seeds the real zustand store directly so the
  * store's status machine drives the component.
@@ -82,7 +82,7 @@ describe("RequireAdmin role gate (issue #1973)", () => {
       screen.getByRole("heading", { name: "Not authorised" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Protected content")).not.toBeInTheDocument();
-    expect(replace).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith("/admin/forbidden");
   });
 
   it("redirects an unauthenticated visitor with the current destination", async () => {
