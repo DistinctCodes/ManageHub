@@ -35,8 +35,12 @@ for your environment. Documented variables include:
   `https://managehub.app`).
 - `NEXT_PUBLIC_SENTRY_*`, `NEXT_PUBLIC_GOOGLE_VERIFICATION` - optional
   observability and search-console settings.
-- `JWT_SECRET` (server-only) - used by `middleware.ts` to verify the session
-  cookie.
+- `SESSION_COOKIE_VISIBLE` (server-only) - set to `false` when the API cookie
+  is not sent to the frontend origin; `middleware.ts` then does nothing and the
+  client guards (`GET /auth/me`) decide.
+
+The frontend never needs the backend's `JWT_SECRET`: the middleware only checks
+that a session cookie exists.
 
 For a separately hosted API, use this same-origin proxy or set the backend's
 `COOKIE_DOMAIN` to the shared parent domain (for example, `.example.com` for

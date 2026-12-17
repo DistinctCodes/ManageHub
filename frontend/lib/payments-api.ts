@@ -168,8 +168,8 @@ function apiFetch<T>(
 export function initiatePayment(
   input: InitiatePaymentInput,
   idempotencyKey: string,
-): Promise<Payment> {
-  return apiFetch<Payment>("/payments/initiate", {
+): Promise<Payment & { checkoutUrl?: string | null }> {
+  return apiFetch<Payment & { checkoutUrl?: string | null }>("/payments/initiate", {
     method: "POST",
     body: JSON.stringify(input),
   }, idempotencyKey);

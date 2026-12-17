@@ -11,12 +11,14 @@ import { useSessionStore } from "@/lib/stores/session-store";
 /**
  * An account may open ADMIN-gated API endpoints only with an admin role
  * (issue #1973). The role comes from `GET /auth/me` (restored through the
- * session store, never from `document.cookie`); the middleware enforces the
- * same check server-side, this component is the client-side backstop.
+ * session store, never from `document.cookie`); this component is the frontend's
+ * gate, and the API enforces the role on every endpoint.
  */
 export function isAdminRole(role: string | null | undefined): boolean {
   return (role ?? "").toLowerCase() === "admin";
 }
+
+const FORBIDDEN_PATH = "/admin/forbidden";
 
 export function RequireAdmin({ children }: { children: React.ReactNode }) {
   useSessionBootstrap();
@@ -25,6 +27,11 @@ export function RequireAdmin({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [returnTo, setReturnTo] = useState(pathname);
+  const demoted =
+    pathname !== FORBIDDEN_PATH &&
+    status === "authenticated" &&
+    !!user &&
+    !isAdminRole(user.role);
   const loginHref = `/login?returnTo=${encodeURIComponent(returnTo)}`;
 
   useEffect(() => {
@@ -34,8 +41,15 @@ export function RequireAdmin({ children }: { children: React.ReactNode }) {
     setReturnTo(currentReturnTo);
     if (status === "unauthenticated") {
       router.replace(`/login?returnTo=${encodeURIComponent(currentReturnTo)}`);
+    } else if (demoted) {
+      router.replace(FORBIDDEN_PATH);
     }
-  }, [pathname, router, status]);
+  }, [demoted, pathname, router, status]);
+
+  // The forbidden page sits under /admin and must not redirect to itself.
+  if (pathname === FORBIDDEN_PATH) {
+    return <>{children}</>;
+  }
 
   if (status === "unknown") {
     return (
