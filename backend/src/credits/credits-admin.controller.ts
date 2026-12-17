@@ -35,6 +35,7 @@ import { SettlementService } from './settlement.service';
 import { AdminActionLogService } from '../admin-audit/admin-action-log.service';
 import { AdminActionType } from '../admin-audit/admin-action-type.enum';
 import { SettlementBatchStatus } from './enums/settlement-batch-status.enum';
+import { listingPage, parseEnumFilter } from '../common/listing-query.util';
 import { stream as excelStream } from 'exceljs';
 import { Response } from 'express';
 import {
@@ -349,8 +350,12 @@ export class CreditsAdminController {
   @Get('splits')
   @ApiOperation({ summary: 'List revenue split configs' })
   @ApiResponse({ status: 200, type: [RevenueSplitConfigResponseDto] })
-  async listSplits(): Promise<RevenueSplitConfigResponseDto[]> {
-    const configs = await this.splits.listConfigs();
+  async listSplits(
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<RevenueSplitConfigResponseDto[]> {
+    const { skip, take } = listingPage(page, pageSize);
+    const configs = await this.splits.listConfigs(skip, take);
     return configs.map((config) =>
       RevenueSplitConfigResponseDto.fromEntity(config),
     );
@@ -546,9 +551,16 @@ export class CreditsAdminController {
   })
   @ApiResponse({ status: 200, type: [SettlementBatchResponseDto] })
   async listBatches(
-    @Query('status') status?: SettlementBatchStatus,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ): Promise<SettlementBatchResponseDto[]> {
-    const batches = await this.settlement.listBatches(status);
+    const { skip, take } = listingPage(page, pageSize);
+    const batches = await this.settlement.listBatches(
+      parseEnumFilter(status, Object.values(SettlementBatchStatus), 'status'),
+      skip,
+      take,
+    );
     return batches.map((batch) => SettlementBatchResponseDto.fromEntity(batch));
   }
 

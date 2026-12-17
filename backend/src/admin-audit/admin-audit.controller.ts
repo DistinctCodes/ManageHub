@@ -23,6 +23,7 @@ import { UserRole } from '../auth/enums/user-role.enum';
 import { AdminActionLogService } from './admin-action-log.service';
 import { AdminActionLogResponseDto } from './dto/admin-action-log.response.dto';
 import { AdminActionType } from './admin-action-type.enum';
+import { listingPage, parseEnumFilter } from '../common/listing-query.util';
 import {
   ADMIN_AUDIT_EXPORT_MAX_ROWS,
   exportAdminAuditToCsv,
@@ -51,9 +52,16 @@ export class AdminAuditController {
       'required.',
   })
   async list(
-    @Query('action') action?: AdminActionType,
+    @Query('action') action?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ): Promise<AdminActionLogResponseDto[]> {
-    const logs = await this.audit.list(action);
+    const { skip, take } = listingPage(page, pageSize);
+    const logs = await this.audit.list(
+      parseEnumFilter(action, Object.values(AdminActionType), 'action'),
+      skip,
+      take,
+    );
     return logs.map((log) => AdminActionLogResponseDto.fromEntity(log));
   }
 

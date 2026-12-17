@@ -627,11 +627,14 @@ export class SettlementService implements OnModuleInit {
 
   async listBatches(
     status?: SettlementBatchStatus,
+    skip = 0,
+    take = 100,
   ): Promise<SettlementBatch[]> {
     return this.batchRepository.find({
       where: status ? { status } : {},
-      order: { createdAt: 'DESC' },
-      take: 100,
+      order: { createdAt: 'DESC', id: 'DESC' },
+      skip,
+      take,
     });
   }
 
