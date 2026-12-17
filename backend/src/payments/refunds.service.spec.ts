@@ -92,6 +92,7 @@ function makeHarness(initialPayment: Payment) {
   };
 
   const paymentRepository = {
+    findOne: jest.fn(async () => ({ ...payment })),
     manager: {
       transaction: jest.fn(async (cb: (m: typeof manager) => unknown) =>
         cb(manager),
@@ -246,5 +247,34 @@ describe('RefundsService', () => {
     ).resolves.toMatchObject({
       payment: { status: PaymentStatus.PARTIALLY_REFUNDED },
     });
+  });
+
+  it('counts the refund status transition', async () => {
+    const harness = makeHarness(makePayment());
+    const metrics = { recordPaymentTransition: jest.fn() };
+    const service = new RefundsService(
+      harness.paymentRepository as any,
+      harness.refundRepository as any,
+      railRegistry as any,
+      gateway as any,
+      metrics as any,
+    );
+
+    await service.requestRefund('payment-1', 400, 'reason', null);
+
+    expect(metrics.recordPaymentTransition).toHaveBeenCalledWith(
+      PaymentStatus.CONFIRMED,
+      PaymentStatus.PARTIALLY_REFUNDED,
+    );
+  });
+
+  it('books nothing when the payment has no provider reference', async () => {
+    const { service, harness } = build(makePayment({ providerReference: null }));
+
+    await expect(
+      service.requestRefund('payment-1', 100, 'reason', null),
+    ).rejects.toThrow(UnprocessableEntityException);
+    expect(harness.refunds).toHaveLength(0);
+    expect(railAdapter.refund).not.toHaveBeenCalled();
   });
 });

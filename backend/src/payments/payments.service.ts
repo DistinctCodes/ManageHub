@@ -296,13 +296,11 @@ export class PaymentsService {
       PAYMENT_PAGE_MAX_LIMIT,
       Math.max(1, options.limit ?? PAYMENT_PAGE_DEFAULT_LIMIT),
     );
-    const from = options.from ? new Date(options.from) : null;
-    const to = options.to ? new Date(options.to) : null;
-
-    if (from && Number.isNaN(from.getTime())) {
+    const { from, to } = this.parseDateRange(options.from, options.to);
+    if (options.from && !from) {
       throw new BadRequestException('from must be a valid date');
     }
-    if (to && Number.isNaN(to.getTime())) {
+    if (options.to && !to) {
       throw new BadRequestException('to must be a valid date');
     }
     if (from && to && from > to) {

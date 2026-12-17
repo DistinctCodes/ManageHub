@@ -14,6 +14,7 @@ import { PaymentStatus } from './enums/payment-status.enum';
 import { assertValidTransition } from './payment-state-machine';
 import { PaymentRailRegistry } from './payment-rail-registry';
 import { PaymentsGateway } from './payments.gateway';
+import { MetricsService } from '../common/metrics.service';
 import { createHash } from 'crypto';
 import { RefundExecutionStatus } from './refund-execution.util';
 import { reverseCreditsForRefund } from './refund-reversal.util';
@@ -53,6 +54,7 @@ export class RefundsService {
     private readonly refundRepository: Repository<Refund>,
     private readonly railRegistry: PaymentRailRegistry,
     private readonly gateway: PaymentsGateway,
+    private readonly metrics?: MetricsService,
   ) {}
 
   async getRefundedAmounts(paymentIds: string[]): Promise<Map<string, number>> {
@@ -90,6 +92,17 @@ export class RefundsService {
     }
     if (!reason?.trim()) {
       throw new BadRequestException('Refund reason is required');
+    }
+
+    // Refused before anything is booked: the provider could not be told what
+    // to refund. A missing payment is reported by bookRefund below.
+    const target = await this.paymentRepository.findOne({
+      where: { id: paymentId },
+    });
+    if (target && !target.providerReference) {
+      throw new UnprocessableEntityException(
+        'Payment has no provider reference; refund it manually with the provider',
+      );
     }
 
     const { payment, refund, replayed } =
@@ -222,7 +235,13 @@ export class RefundsService {
         : PaymentStatus.PARTIALLY_REFUNDED;
 
     if (nextStatus !== payment.status) {
-      assertValidTransition(payment.status, nextStatus);
+      assertValidTransition(payment.status, nextStatus, {
+        paymentId: payment.id,
+        source: 'refund',
+        logger: this.logger,
+        metrics: this.metrics,
+      });
+      this.metrics?.recordPaymentTransition(payment.status, nextStatus);
       payment.status = nextStatus;
     }
     const savedPayment = await manager.getRepository(Payment).save(payment);
