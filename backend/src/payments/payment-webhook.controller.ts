@@ -93,11 +93,6 @@ export class PaymentWebhookController {
         rawPayloadHash,
         'invalid_signature',
       );
-      await this.deadLetterService.enqueue({
-        rawPayloadHash,
-        rawPayload: rawPayloadText,
-        reason: 'invalid_signature',
-      });
       throw new UnauthorizedException('Invalid webhook signature');
     }
 
@@ -109,11 +104,6 @@ export class PaymentWebhookController {
         rawPayloadHash,
         'replay',
       );
-      await this.deadLetterService.enqueue({
-        rawPayloadHash,
-        rawPayload: rawPayloadText,
-        reason: 'replay',
-      });
       throw new UnauthorizedException(
         'Webhook timestamp outside tolerance window',
       );

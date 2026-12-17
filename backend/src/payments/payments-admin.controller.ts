@@ -24,6 +24,7 @@ import { RequestUser } from '../auth/interfaces/authenticated-request.interface'
 import { UserRole } from '../auth/enums/user-role.enum';
 import { ReconciliationService } from './reconciliation.service';
 import { RefundsService } from './refunds.service';
+import { IdempotencyKey } from './idempotency-key.decorator';
 import { AdminActionLogService } from '../admin-audit/admin-action-log.service';
 import { AdminActionType } from '../admin-audit/admin-action-type.enum';
 import { Payment } from './entities/payment.entity';
@@ -200,12 +201,14 @@ export class PaymentsAdminController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CreateRefundDto,
     @CurrentUser() currentUser: RequestUser,
+    @IdempotencyKey() idempotencyKey: string,
   ): Promise<RequestRefundResponseDto> {
     const { payment, refund } = await this.refundsService.requestRefund(
       id,
       dto.amount,
       dto.reason,
       currentUser.id,
+      idempotencyKey,
     );
     await this.audit.record({ actorId: currentUser.id, action: AdminActionType.PAYMENT_REFUND, targetType: 'Payment', targetId: id, detail: `amount=${dto.amount}; reason=${dto.reason}` });
     return {
