@@ -22,6 +22,8 @@ import { UserRole } from '../auth/enums/user-role.enum';
 import { assertCurrencyCode } from '../common/currency-code';
 import { MetricsService } from '../common/metrics.service';
 import { withSpan } from '../common/tracing';
+import { assertBookingPayable } from './payment-booking-guard.util';
+import { toPagination } from './payments-query.util';
 import { Payment } from './entities/payment.entity';
 import { InitiatePaymentDto } from './dto/initiate-payment.dto';
 import {
@@ -116,6 +118,14 @@ export class PaymentsService {
         // ledger or a rail provider does not recognise (issue #1967).
         assertCurrencyCode(dto.currency);
 
+        await assertBookingPayable(
+          this.paymentRepository.manager,
+          this.config,
+          dto.bookingId,
+          userId,
+          dto.amount,
+        );
+
         const existing = await this.findByIdempotencyKey(
           userId,
           idempotencyKey,
@@ -194,8 +204,8 @@ export class PaymentsService {
     const isAdmin = currentUser.role === UserRole.ADMIN;
     if (!filters) {
       return isAdmin
-        ? this.paymentRepository.find()
-        : this.paymentRepository.find({ where: { userId: currentUser.id } });
+        ? this.paymentRepository.find({ take: toPagination().take, order: { createdAt: 'DESC' } })
+        : this.paymentRepository.find({ where: { userId: currentUser.id }, take: toPagination().take, order: { createdAt: 'DESC' } });
     }
 
     const where: FindOptionsWhere<Payment> = isAdmin
