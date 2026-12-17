@@ -131,7 +131,15 @@ export class PaymentsService {
           idempotencyKey,
         );
         if (existing) {
-          return this.assertSamePayload(existing, dto);
+          const replay = this.assertSamePayload(existing, dto);
+          // An earlier provider call failed: try the rail again.
+          if (
+            replay.status === PaymentStatus.INITIATED &&
+            !replay.providerReference
+          ) {
+            return this.progressToAwaitingConfirmation(replay);
+          }
+          return replay;
         }
 
         await this.assertBookingAvailable(dto.bookingId);
@@ -144,12 +152,14 @@ export class PaymentsService {
           resolution,
         );
 
+        let saved: Payment;
         try {
-          const saved = await this.paymentRepository.save(payment);
-          return await this.progressToAwaitingConfirmation(saved, resolution);
+          saved = await this.paymentRepository.save(payment);
         } catch (error) {
           return this.handleInsertConflict(error, userId, idempotencyKey, dto);
         }
+        // Provider errors propagate; the row stays INITIATED for a retry.
+        return this.progressToAwaitingConfirmation(saved, resolution);
       },
       {
         'payment.booking_id': dto.bookingId,

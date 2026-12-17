@@ -40,7 +40,7 @@ import { withSpan } from '../../common/tracing';
 import { SorobanRpcClient } from './soroban-rpc-client';
 import { EscrowStatus } from './escrow-status.enum';
 
-export { PaymentEscrowError as ContractError } from '../../../../contracts/shared/error-codes';
+export { PaymentEscrowError as ContractError } from './contract-error-codes';
 
 // Generated client class — preserves all public method names / signatures
 // ---------------------------------------------------------------------------

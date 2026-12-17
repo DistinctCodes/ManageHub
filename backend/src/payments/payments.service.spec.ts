@@ -214,6 +214,24 @@ describe('PaymentsService', () => {
       expect(railAdapter.initiate).not.toHaveBeenCalled();
     });
 
+    it('re-attempts the provider when a stuck INITIATED payment is replayed', async () => {
+      repository.findOne.mockResolvedValueOnce({
+        id: 'p-1',
+        userId: 'user-1',
+        bookingId: 'booking-1',
+        amount: 5000,
+        currency: 'USD',
+        rail: PaymentRail.FIAT,
+        status: PaymentStatus.INITIATED,
+        providerReference: null,
+      } as unknown as Payment);
+
+      const result = await service.initiate('user-1', 'key-1', makeDto());
+
+      expect(railAdapter.initiate).toHaveBeenCalledTimes(1);
+      expect(result.status).toBe(PaymentStatus.AWAITING_CONFIRMATION);
+    });
+
     it('rejects when the same Idempotency-Key is replayed with a different payload', async () => {
       const existing = {
         id: 'p-1',

@@ -6,6 +6,7 @@ import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { setupSwagger } from './common/swagger';
 import { AllExceptionsFilter } from './common/http-exception.filter';
+import { CORS_EXPOSED_HEADERS } from './common/cors-exposed-headers';
 import { isOriginAllowed, resolveAllowedOrigins } from './common/cors';
 import { WsCorsIoAdapter } from './common/ws-cors.io-adapter';
 import {
@@ -145,6 +146,7 @@ async function bootstrap() {
       'X-Request-Id',
       'X-Correlation-Id',
     ],
+    exposedHeaders: CORS_EXPOSED_HEADERS,
   });
 
   // Swagger is a development tool and is off in production unless
