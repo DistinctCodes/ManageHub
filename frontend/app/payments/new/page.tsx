@@ -2,7 +2,7 @@
 
 import { Button, Card, CardHeader, Field, inputClass } from "@/components/app-ui";
 import { initiatePayment, type PaymentRail } from "@/lib/payments-api";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 export default function NewPaymentPage() {
@@ -13,6 +13,9 @@ export default function NewPaymentPage() {
   const [provider, setProvider] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [paymentId, setPaymentId] = useState<string | null>(null);
+
+  // One key per form intent: reused on retry, replaced after success or edit.
+  const idempotencyKey = useRef<string | null>(null);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -26,8 +29,9 @@ export default function NewPaymentPage() {
           rail,
           provider: provider || undefined,
         },
-        crypto.randomUUID(),
+        (idempotencyKey.current ??= crypto.randomUUID()),
       );
+      idempotencyKey.current = null;
       setPaymentId(payment.id);
       toast.success("Payment initiated");
     } catch (err) {
@@ -44,7 +48,13 @@ export default function NewPaymentPage() {
           title="Initiate payment"
           description="Create a new payment for a booking."
         />
-        <form onSubmit={onSubmit} className="space-y-4 px-5 py-5">
+        <form
+          onSubmit={onSubmit}
+          onChange={() => {
+            idempotencyKey.current = null;
+          }}
+          className="space-y-4 px-5 py-5"
+        >
           <Field label="Booking ID">
             <input
               className={inputClass}
@@ -101,9 +111,7 @@ export default function NewPaymentPage() {
 
       {paymentId ? (
         <div className="mt-6 rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
-          Payment created: <code className="font-mono">{paymentId}</code>. Use
-          the Idempotency-Key for retries; continue the flow from the payments
-          API to confirm or pay.
+          Payment created: <code className="font-mono">{paymentId}</code>.
         </div>
       ) : null}
     </main>
