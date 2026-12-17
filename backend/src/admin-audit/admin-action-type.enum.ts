@@ -15,6 +15,13 @@ export enum AdminActionType {
   SETTLEMENT_BATCH_EXECUTE = 'settlement_batch_execute',
 
   /**
+   * Recorded by `POST /credits/admin/settlement/batches/:id/approve` when a
+   * second admin approves a batch above the dual-approval threshold; `detail`
+   * is the batch mode and the target is the SettlementBatch id.
+   */
+  SETTLEMENT_BATCH_APPROVE = 'settlement_batch_approve',
+
+  /**
    * Recorded by `POST /credits/admin/settlement/batches/:id/retry` when an
    * operator re-queues that batch's FAILED payouts and advances the batch
    * again. Existing payout idempotency keys are reused, so a rail transfer

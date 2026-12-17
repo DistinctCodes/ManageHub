@@ -557,6 +557,7 @@ export class CreditsAdminController {
           dto.splitConfigName,
         )
       : await this.settlement.createNetPayableBatch(currency);
+    if (batch) await this.settlement.recordCreator(batch, currentUser.id);
     await this.audit.record({ actorId: currentUser.id, action: AdminActionType.SETTLEMENT_BATCH_CREATE, targetType: 'SettlementBatch', targetId: batch?.id ?? null, detail: `currency=${currency}` });
     return batch ? SettlementBatchResponseDto.fromEntity(batch) : null;
   }
@@ -599,6 +600,30 @@ export class CreditsAdminController {
     return SettlementBatchBreakdownResponseDto.fromBreakdown(breakdown);
   }
 
+  @Post('settlement/batches/:id/approve')
+  @ApiParam({ name: 'id', type: String, format: 'uuid' })
+  @ApiOperation({
+    summary: 'Approve a large batch as a second admin',
+    description:
+      'Required before execution when the total is above ' +
+      'SETTLEMENT_DUAL_APPROVAL_THRESHOLD. The approver may not execute it.',
+  })
+  @ApiResponse({ status: 201, type: SettlementBatchResponseDto })
+  async approveBatch(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() currentUser: RequestUser,
+  ): Promise<SettlementBatchResponseDto> {
+    const batch = await this.settlement.approveBatch(id, currentUser.id);
+    await this.audit.record({
+      actorId: currentUser.id,
+      action: AdminActionType.SETTLEMENT_BATCH_APPROVE,
+      targetType: 'SettlementBatch',
+      targetId: id,
+      detail: batch.mode,
+    });
+    return SettlementBatchResponseDto.fromEntity(batch);
+  }
+
   @Post('settlement/batches/:id/execute')
   @ApiParam({ name: 'id', type: String, format: 'uuid' })
   @ApiOperation({
@@ -609,7 +634,12 @@ export class CreditsAdminController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() currentUser: RequestUser,
   ): Promise<SettlementBatchResponseDto> {
-    const batch = await this.settlement.executeBatch(id);
+    const batch = await this.settlement.executeBatch(
+      id,
+      new Date(),
+      undefined,
+      currentUser.id,
+    );
     await this.audit.record({
       actorId: currentUser.id,
       action: AdminActionType.SETTLEMENT_BATCH_EXECUTE,
@@ -633,7 +663,7 @@ export class CreditsAdminController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() currentUser: RequestUser,
   ): Promise<SettlementBatchResponseDto> {
-    const batch = await this.settlement.retryBatch(id);
+    const batch = await this.settlement.retryBatch(id, currentUser.id);
     await this.audit.record({
       actorId: currentUser.id,
       action: AdminActionType.SETTLEMENT_BATCH_RETRY,

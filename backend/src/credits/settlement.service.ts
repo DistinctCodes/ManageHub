@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -534,6 +535,7 @@ export class SettlementService implements OnModuleInit {
     batchId: string,
     now: Date = new Date(),
     summary?: SettlementRunSummary,
+    actorId?: string,
   ): Promise<SettlementBatch> {
     const batch = await this.getBatch(batchId);
     if (
@@ -541,6 +543,24 @@ export class SettlementService implements OnModuleInit {
       batch.status === SettlementBatchStatus.ABANDONED
     ) {
       return batch;
+    }
+
+    if (this.needsApproval(batch)) {
+      if (!batch.approvedBy) {
+        // A scheduled run leaves the batch waiting; a person gets told why.
+        if (!actorId) {
+          this.note(summary, `Batch ${batch.id} is awaiting a second approval`);
+          return batch;
+        }
+        throw new UnprocessableEntityException(
+          'This batch is above the dual-approval threshold and has not been approved',
+        );
+      }
+      if (actorId && [batch.createdBy, batch.approvedBy].includes(actorId)) {
+        throw new ForbiddenException(
+          'The creator or approver of a large batch cannot execute it',
+        );
+      }
     }
 
     const payouts = await this.payoutRepository.find({
@@ -570,7 +590,41 @@ export class SettlementService implements OnModuleInit {
    * what makes a retry safe when the previous attempt's outcome is
    * genuinely unknown — the rail dedupes it if the value already moved.
    */
-  async retryBatch(batchId: string): Promise<SettlementBatch> {
+  async recordCreator(batch: SettlementBatch, actorId: string): Promise<void> {
+    await this.batchRepository.update(batch.id, { createdBy: actorId });
+    batch.createdBy = actorId;
+  }
+
+  async approveBatch(
+    batchId: string,
+    actorId: string,
+  ): Promise<SettlementBatch> {
+    const batch = await this.getBatch(batchId);
+    if (!OPEN_BATCH_STATUSES.includes(batch.status)) {
+      throw new UnprocessableEntityException('Only an open batch can be approved');
+    }
+    if (batch.createdBy === actorId) {
+      throw new ForbiddenException('A batch cannot be approved by its creator');
+    }
+    if (batch.approvedBy) {
+      throw new UnprocessableEntityException('This batch is already approved');
+    }
+    await this.batchRepository.update(batchId, { approvedBy: actorId });
+    return this.getBatch(batchId);
+  }
+
+  /** Unset or 0 disables dual approval. In minor units. */
+  private needsApproval(batch: SettlementBatch): boolean {
+    const threshold = Number(
+      this.config.get('SETTLEMENT_DUAL_APPROVAL_THRESHOLD') ?? 0,
+    );
+    return threshold > 0 && batch.totalAmount > threshold;
+  }
+
+  async retryBatch(
+    batchId: string,
+    actorId?: string,
+  ): Promise<SettlementBatch> {
     const batch = await this.getBatch(batchId);
     if (batch.status === SettlementBatchStatus.SETTLED) {
       throw new UnprocessableEntityException(
@@ -585,7 +639,7 @@ export class SettlementService implements OnModuleInit {
     await this.batchRepository.update(batchId, {
       status: SettlementBatchStatus.IN_PROGRESS,
     });
-    return this.executeBatch(batchId);
+    return this.executeBatch(batchId, new Date(), undefined, actorId);
   }
 
   /**

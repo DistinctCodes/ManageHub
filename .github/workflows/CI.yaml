@@ -73,6 +73,9 @@ jobs:
       - name: Dead module check
         run: npm run dead-modules
 
+      - name: Migration timestamp check
+        run: npm run check:migrations
+
       # Reject a package.json that declares dependencies which nothing in
       # src/ or scripts/ imports, or that imports a package it does not
       # declare (issue #1952).
