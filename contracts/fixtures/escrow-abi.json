@@ -1,11 +1,21 @@
 {
-  "_comment": "#2025 shared escrow ABI fixture used by Rust tests and the backend client",
+  "_comment": "payment_escrow v2 ABI (#2347). Regenerate with: stellar contract info interface --wasm target/wasm32v1-none/release/payment_escrow.wasm. Error codes are listed in ascending order; 8-9, 15-19 are reserved (#2345).",
   "contract": "payment_escrow",
-  "version": "1.0.0",
+  "version": "2",
   "functions": [
-    { "name": "create_escrow", "args": ["payer:Address", "payee:Address", "amount:i128"], "returns": "u64" },
-    { "name": "release", "args": ["escrow_id:u64"], "returns": "void" },
-    { "name": "refund", "args": ["escrow_id:u64"], "returns": "void" },
-    { "name": "get_escrow", "args": ["escrow_id:u64"], "returns": "Escrow" }
-  ]
+    { "name": "create", "args": ["payer:Address", "beneficiary:Address", "amount:i128", "escrow_id:BytesN<32>", "token:Address"], "returns": "void" },
+    { "name": "release", "args": ["payer:Address", "escrow_id:BytesN<32>"], "returns": "void" },
+    { "name": "release_partial", "args": ["payer:Address", "escrow_id:BytesN<32>", "amount:i128"], "returns": "void" },
+    { "name": "refund_escrow", "args": ["payer:Address", "escrow_id:BytesN<32>"], "returns": "void" },
+    { "name": "refund_remaining", "args": ["payer:Address", "escrow_id:BytesN<32>"], "returns": "i128" },
+    { "name": "get_escrow", "args": ["payer:Address", "escrow_id:BytesN<32>"], "returns": "Escrow" },
+    { "name": "get_status", "args": ["payer:Address", "escrow_id:BytesN<32>"], "returns": "EscrowStatus" },
+    { "name": "add_allowed_token", "args": ["token:Address"], "returns": "void" },
+    { "name": "remove_allowed_token", "args": ["token:Address"], "returns": "void" },
+    { "name": "is_token_allowed", "args": ["token:Address"], "returns": "bool" },
+    { "name": "pause", "args": [], "returns": "void" },
+    { "name": "unpause", "args": [], "returns": "void" },
+    { "name": "upgrade", "args": ["new_wasm_hash:BytesN<32>"], "returns": "void" }
+  ],
+  "errors": [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 20, 21, 22, 23]
 }
