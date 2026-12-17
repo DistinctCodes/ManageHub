@@ -26,10 +26,11 @@ import {
   RedisThrottlerStorage,
 } from './common/redis-throttler.storage';
 import { buildTypeOrmOptions } from './database/typeorm-options';
+import { validateEnv } from './config/env-validation';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
     // Powers ReconciliationService's @Cron job (issue #1572).
     ScheduleModule.forRoot(),
     // Rate limiting (issue #1955): the default throttler storage keeps
