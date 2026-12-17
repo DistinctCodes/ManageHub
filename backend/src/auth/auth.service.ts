@@ -17,6 +17,10 @@ import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { AuthResponseDto, AuthUserDto } from './dto/auth-response.dto';
 import { RequestUser } from './interfaces/authenticated-request.interface';
+import {
+  assertRoleChangeAllowed,
+  rethrowEmailConflict,
+} from './auth-conflict.util';
 
 /**
  * Cost factor every password hash in this service uses (issue #1964). Both
@@ -69,7 +73,7 @@ export class AuthService {
         email,
         passwordHash: await hash(dto.password, BCRYPT_ROUNDS),
       }),
-    );
+    ).catch(rethrowEmailConflict);
     return this.issueToken(user);
   }
 
@@ -161,11 +165,22 @@ export class AuthService {
    * version is bumped in the same write to force affected users to
    * re-authenticate and pick up their new role (issue #1965).
    */
-  async updateUserRole(userId: string, role: UserRole): Promise<User> {
+  async updateUserRole(
+    userId: string,
+    role: UserRole,
+    actorId?: string,
+  ): Promise<User> {
     const user = await this.users.findOne({ where: { id: userId } });
     if (!user) {
       throw new NotFoundException('User not found');
     }
+    assertRoleChangeAllowed({
+      actorId: actorId ?? '',
+      targetId: user.id,
+      currentRole: user.role,
+      newRole: role,
+      adminCount: await this.users.count({ where: { role: UserRole.ADMIN } }),
+    });
     user.role = role;
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     return this.users.save(user);
