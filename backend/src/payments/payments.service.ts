@@ -168,6 +168,13 @@ export class PaymentsService {
         if (payment.userId !== currentUser.id) {
           throw new ForbiddenException('You may not cancel this payment');
         }
+        // Void the open provider checkout first so it cannot be completed
+        // after local cancellation (#2249).
+        if (payment.providerReference) {
+          await this.railRegistry
+            .get(payment.rail)
+            .cancel?.(payment.providerReference);
+        }
         this.transitionStatus(payment, PaymentStatus.CANCELLED, 'cancellation');
         return this.paymentRepository.save(payment);
       },
