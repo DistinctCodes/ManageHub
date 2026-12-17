@@ -17,6 +17,6 @@ If an upgrade fails partway through, funds must never be stranded.
 
 ## Dependency version pinning (#1896)
 
-`contracts/payment_escrow/Cargo.toml` should pin `soroban-sdk` to an exact patch
-version (for example `=21.7.4`) rather than a caret range, so a patch release
+`[workspace.dependencies]` in `contracts/Cargo.toml` pins `soroban-sdk` to an exact patch
+version (currently `=22.0.11`) rather than a caret range, so a patch release
 cannot silently change contract behaviour between builds.
