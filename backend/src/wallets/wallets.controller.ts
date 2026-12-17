@@ -21,6 +21,8 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequestUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../auth/enums/user-role.enum';
+import { AdminActionLogService } from '../admin-audit/admin-action-log.service';
+import { AdminActionType } from '../admin-audit/admin-action-type.enum';
 import { WalletsService } from './wallets.service';
 import { WalletLinkIdempotencyService } from './wallet-link-idempotency.service';
 import { WalletResponseDto } from './dto/wallet-response.dto';
@@ -29,6 +31,10 @@ import { CreateLinkChallengeDto } from './dto/create-link-challenge.dto';
 import { VerifyLinkDto } from './dto/verify-link.dto';
 import { FundWalletDto } from './dto/fund-wallet.dto';
 import { Throttle } from '@nestjs/throttler';
+import { Delete } from '@nestjs/common';
+import { DeleteWalletDto } from './dto/delete-wallet.dto';
+import { assertWalletDeletable } from '../common/wallet-statement.util';
+import { BadRequestException } from '@nestjs/common';
 
 @ApiTags('wallets')
 @ApiBearerAuth()
@@ -38,6 +44,7 @@ export class WalletsController {
   constructor(
     private readonly walletsService: WalletsService,
     private readonly idempotency: WalletLinkIdempotencyService,
+    private readonly audit: AdminActionLogService,
   ) {}
 
   @Get('me')
@@ -152,7 +159,44 @@ export class WalletsController {
       dto.reason,
       currentUser.id,
     );
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.WALLET_FUND, targetType: 'User', targetId: userId, detail: `amount=${dto.amount}; reason=${dto.reason}` });
     const view = await this.walletsService.getWalletStatus(userId);
     return WalletResponseDto.fromView(view);
+  }
+
+  @Delete('me')
+  @ApiOperation({ summary: "Close the current user's wallet (reason required)" })
+  async deleteMine(
+    @CurrentUser() currentUser: RequestUser,
+    @Body() dto: DeleteWalletDto,
+  ): Promise<{ deleted: true }> {
+    return this.closeWallet(currentUser.id, currentUser.id, dto.reason, 'self');
+  }
+
+  @Delete(':userId')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Admin-only: close a wallet (reason required, audited)' })
+  async deleteForUser(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: DeleteWalletDto,
+    @CurrentUser() currentUser: RequestUser,
+  ): Promise<{ deleted: true }> {
+    return this.closeWallet(userId, userId, dto.reason, `admin:${currentUser.id}`);
+  }
+
+  private async closeWallet(
+    userId: string,
+    ownerId: string,
+    reason: string,
+    actor: string,
+  ): Promise<{ deleted: true }> {
+    const view = await this.walletsService.getWalletStatus(userId);
+    assertWalletDeletable(view.account, ownerId);
+    if (view.balance !== 0) {
+      throw new BadRequestException('Wallet has a non-zero balance');
+    }
+    await this.walletsService.softDeleteWallet(userId, `[${actor}] ${reason}`);
+    return { deleted: true };
   }
 }

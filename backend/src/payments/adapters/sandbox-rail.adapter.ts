@@ -114,4 +114,8 @@ export class SandboxRailAdapter implements PaymentRailAdapter {
   async refund(_providerReference: string, _amount: number): Promise<void> {
     return;
   }
+
+  async cancel(_providerReference: string): Promise<void> {
+    return;
+  }
 }

@@ -57,4 +57,18 @@ describe("NewPaymentPage", () => {
     await waitFor(() => expect(mocks.error).toHaveBeenCalledWith("Payment service unavailable"));
     expect(screen.queryByText(/Payment created:/)).not.toBeInTheDocument();
   });
+
+  it("sends the same key when a failed submit is retried", async () => {
+    mocks.randomUUID.mockReturnValueOnce("first").mockReturnValueOnce("second");
+    mocks.initiatePayment.mockRejectedValue(new Error("network"));
+    render(<NewPaymentPage />);
+    fireEvent.change(screen.getByLabelText("Booking ID"), { target: { value: "booking-1" } });
+    fireEvent.change(screen.getByLabelText("Amount (minor units)"), { target: { value: "5000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Initiate payment" }));
+    await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Initiate payment" }));
+    await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(2));
+
+    expect(mocks.initiatePayment.mock.calls.map((call) => call[1])).toEqual(["first", "first"]);
+  });
 });

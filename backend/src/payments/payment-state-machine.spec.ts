@@ -25,6 +25,8 @@ describe('payment state machine', () => {
     [PaymentStatus.MANUAL_REVIEW, PaymentStatus.VOIDED],
     [PaymentStatus.DISPUTED, PaymentStatus.REFUNDED],
     [PaymentStatus.DISPUTED, PaymentStatus.CONFIRMED],
+    [PaymentStatus.PARTIALLY_REFUNDED, PaymentStatus.DISPUTED],
+    [PaymentStatus.DISPUTED, PaymentStatus.PARTIALLY_REFUNDED],
   ];
 
   it.each(VALID_TRANSITIONS)('allows %s -> %s', (from, to) => {
