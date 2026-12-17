@@ -3,6 +3,7 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { createHash } from 'crypto';
 import { Keypair } from '@stellar/stellar-sdk';
 import { WalletStatusView, WalletsService } from './wallets.service';
 import { WalletAccount } from './entities/wallet-account.entity';
@@ -998,5 +999,46 @@ describe('WalletsService', () => {
       ).rejects.toThrow(ConflictException);
       expect(accountRepo.save).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('WalletsService provisioning and signature formats', () => {
+  const build = (repository: any, keyCustody: any = {}) =>
+    new WalletsService(repository, {} as any, {} as any, keyCustody, {} as any);
+
+  it('replaces a deleted external wallet with a fresh custodial one', async () => {
+    const repo = { count: async () => 0, save: async (a: any) => a };
+    const service = build(
+      {
+        findOne: async () =>
+          makeAccount({
+            custodyType: WalletCustodyType.EXTERNAL,
+            address: 'GEXTERNAL',
+            deletedAt: new Date(),
+          }),
+        manager: {
+          transaction: async (cb: any) => cb({ getRepository: () => repo }),
+        },
+      },
+      { provisionKeypair: async () => 'GFRESH' },
+    );
+
+    const result = await service.provisionCustodialWallet('user-1');
+
+    expect(result.custodyType).toBe(WalletCustodyType.CUSTODIAL);
+    expect(result.address).toBe('GFRESH');
+  });
+
+  it('accepts a SEP-53 signed message', () => {
+    const keypair = Keypair.random();
+    const signature = keypair
+      .sign(
+        createHash('sha256').update('Stellar Signed Message:\nhello').digest(),
+      )
+      .toString('base64');
+
+    expect(() =>
+      (build({}) as any).verifySignature(keypair.publicKey(), 'hello', signature),
+    ).not.toThrow();
   });
 });

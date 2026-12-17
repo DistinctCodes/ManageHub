@@ -35,6 +35,12 @@ and `verify` rejects any request whose address does not match — so verifying a
 message issued for a different address is refused before the challenge is
 consumed (#1946).
 
+Two signature formats are accepted (base64):
+
+1. **SEP-53** (Freighter `signMessage` and other wallets): ed25519 over
+   `sha256("Stellar Signed Message:\n" + message)`. Tried first.
+2. **Raw**, for CLI users: ed25519 over the UTF-8 bytes of `message`.
+
 A user starts with at most one `wallet_accounts` row. Linking an external
 wallet when the user already has a custodial one **upgrades** that row in
 place (`custodyType: CUSTODIAL → EXTERNAL`) rather than creating a second

@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsBoolean,
@@ -12,6 +13,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateBy,
   ValidateNested,
 } from 'class-validator';
 import { TOTAL_BASIS_POINTS } from '../split-allocation';
@@ -64,6 +66,27 @@ export class RevenueSplitRecipientDto {
   sortOrder?: number;
 }
 
+/** Mirrors MAX_BENEFICIARIES in contracts/revenue_distribution. */
+export const MAX_SPLIT_RECIPIENTS = 64;
+
+/** The contract rejects duplicate beneficiaries, so the API does too. */
+function UniqueRecipients() {
+  return ValidateBy({
+    name: 'uniqueRecipients',
+    validator: {
+      validate(value: unknown): boolean {
+        if (!Array.isArray(value)) return false;
+        return (['accountId', 'externalAddress'] as const).every((key) => {
+          const ids = value.map((r) => r?.[key]).filter(Boolean);
+          return new Set(ids).size === ids.length;
+        });
+      },
+      defaultMessage: () =>
+        'recipients must not repeat an accountId or externalAddress',
+    },
+  });
+}
+
 export class CreateRevenueSplitConfigDto {
   @ApiProperty({ example: 'standard-hub-split' })
   @IsString()
@@ -79,6 +102,8 @@ export class CreateRevenueSplitConfigDto {
   @ApiProperty({ type: [RevenueSplitRecipientDto] })
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_SPLIT_RECIPIENTS)
+  @UniqueRecipients()
   @ValidateNested({ each: true })
   @Type(() => RevenueSplitRecipientDto)
   recipients: RevenueSplitRecipientDto[];
@@ -88,6 +113,8 @@ export class ReplaceSplitRecipientsDto {
   @ApiProperty({ type: [RevenueSplitRecipientDto] })
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_SPLIT_RECIPIENTS)
+  @UniqueRecipients()
   @ValidateNested({ each: true })
   @Type(() => RevenueSplitRecipientDto)
   recipients: RevenueSplitRecipientDto[];
