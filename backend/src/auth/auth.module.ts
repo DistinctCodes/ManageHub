@@ -4,6 +4,8 @@ import { JwtModule } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
+import { jwtExpiresIn } from './auth-session.util';
+import { AuthSessionModule } from './auth-session.module';
 import { User } from './entities/user.entity';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -15,11 +17,13 @@ import { EmailVerificationService } from './email-verification.service';
 @Module({
   imports: [
     TypeOrmModule.forFeature([User]),
+    AuthSessionModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         secret: config.get<string>('JWT_SECRET'),
+        signOptions: { expiresIn: jwtExpiresIn() as any },
       }),
     }),
   ],
