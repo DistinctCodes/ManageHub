@@ -54,10 +54,16 @@ export class AdminActionLogService {
     return this.logRepository.save(entry);
   }
 
-  list(action?: AdminActionType): Promise<AdminActionLog[]> {
+  list(
+    action?: AdminActionType,
+    skip?: number,
+    take?: number,
+  ): Promise<AdminActionLog[]> {
     return this.logRepository.find({
       where: action ? { action } : {},
-      order: { createdAt: 'DESC' },
+      order: { createdAt: 'DESC', id: 'DESC' },
+      skip,
+      take,
     });
   }
 

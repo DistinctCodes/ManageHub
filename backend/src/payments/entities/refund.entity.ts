@@ -5,6 +5,7 @@ import {
   Index,
   PrimaryGeneratedColumn,
 } from 'typeorm';
+import { RefundExecutionStatus } from '../refund-execution.util';
 
 /**
  * Append-only refund ledger (issue #1572) — a Payment can have many Refund
@@ -16,6 +17,10 @@ import {
  * ledger commit, not modeled as its own lifecycle in this MVP.
  */
 @Entity('payment_refunds')
+@Index('uq_payment_refunds_payment_idempotency_key', ['paymentId', 'idempotencyKey'], {
+  unique: true,
+  where: '"idempotency_key" IS NOT NULL',
+})
 export class Refund {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -40,4 +45,25 @@ export class Refund {
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
+
+  /** Provider-side execution state (issue #2244). */
+  @Column({
+    type: 'varchar',
+    length: 16,
+    default: RefundExecutionStatus.PENDING,
+  })
+  status: RefundExecutionStatus;
+
+  @Column({ type: 'varchar', name: 'provider_reference', nullable: true })
+  providerReference: string | null;
+
+  @Column({ type: 'text', name: 'last_error', nullable: true })
+  lastError: string | null;
+
+  /** Client-supplied Idempotency-Key (issue #2245). */
+  @Column({ type: 'varchar', length: 128, name: 'idempotency_key', nullable: true })
+  idempotencyKey: string | null;
+
+  @Column({ type: 'varchar', length: 64, name: 'request_hash', nullable: true })
+  requestHash: string | null;
 }

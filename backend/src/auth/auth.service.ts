@@ -5,9 +5,11 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { compare, hash } from 'bcrypt';
+import { compare, getRounds, hash } from 'bcrypt';
 import { JwtService } from '@nestjs/jwt';
 import { Raw, Repository } from 'typeorm';
+import { randomBytes } from 'crypto';
+import { BCRYPT_ROUNDS } from './password-hash.util';
 import { User } from './entities/user.entity';
 import { UserRole } from './enums/user-role.enum';
 import { RegisterDto } from './dto/register.dto';
@@ -15,13 +17,16 @@ import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { AuthResponseDto, AuthUserDto } from './dto/auth-response.dto';
 import { RequestUser } from './interfaces/authenticated-request.interface';
+import {
+  assertRoleChangeAllowed,
+  rethrowEmailConflict,
+} from './auth-conflict.util';
 
 /**
  * Cost factor every password hash in this service uses (issue #1964). Both
  * the real hashes and the dummy comparison share it, so a lookup hit and a
  * miss cost the same amount of work.
  */
-const BCRYPT_ROUNDS = 12;
 
 /**
  * A bcrypt hash produced with the same cost factor as real password hashes.
@@ -35,7 +40,7 @@ const BCRYPT_ROUNDS = 12;
 let dummyPasswordHash: Promise<string> | undefined;
 function getDummyPasswordHash(): Promise<string> {
   dummyPasswordHash ??= hash(
-    Math.random().toString(36).slice(2),
+    randomBytes(32).toString('hex'),
     BCRYPT_ROUNDS,
   );
   return dummyPasswordHash;
@@ -68,7 +73,7 @@ export class AuthService {
         email,
         passwordHash: await hash(dto.password, BCRYPT_ROUNDS),
       }),
-    );
+    ).catch(rethrowEmailConflict);
     return this.issueToken(user);
   }
 
@@ -99,6 +104,11 @@ export class AuthService {
     const ok = await compare(dto.password, user.passwordHash);
     if (!ok) {
       throw new UnauthorizedException('Invalid credentials');
+    }
+
+    if (getRounds(user.passwordHash) < BCRYPT_ROUNDS) {
+      user.passwordHash = await hash(dto.password, BCRYPT_ROUNDS);
+      await this.users.update(user.id, { passwordHash: user.passwordHash });
     }
 
     const lastLoginAt = new Date();
@@ -144,7 +154,7 @@ export class AuthService {
       throw new UnauthorizedException('Current password is incorrect');
     }
 
-    user.passwordHash = await hash(dto.newPassword, 12);
+    user.passwordHash = await hash(dto.newPassword, BCRYPT_ROUNDS);
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     const saved = await this.users.save(user);
     return this.issueToken(saved);
@@ -155,11 +165,22 @@ export class AuthService {
    * version is bumped in the same write to force affected users to
    * re-authenticate and pick up their new role (issue #1965).
    */
-  async updateUserRole(userId: string, role: UserRole): Promise<User> {
+  async updateUserRole(
+    userId: string,
+    role: UserRole,
+    actorId?: string,
+  ): Promise<User> {
     const user = await this.users.findOne({ where: { id: userId } });
     if (!user) {
       throw new NotFoundException('User not found');
     }
+    assertRoleChangeAllowed({
+      actorId: actorId ?? '',
+      targetId: user.id,
+      currentRole: user.role,
+      newRole: role,
+      adminCount: await this.users.count({ where: { role: UserRole.ADMIN } }),
+    });
     user.role = role;
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     return this.users.save(user);
@@ -181,15 +202,15 @@ export class AuthService {
 
   async searchUsers(query: string): Promise<AuthUserDto[]> {
     const term = query.trim().toLowerCase();
-    if (!term) {
+    if (term.length < 2) {
       return [];
     }
 
     const users = await this.users.find({
       select: { id: true, email: true, role: true },
       where: {
-        email: Raw((alias) => `LOWER(${alias}) LIKE :search`, {
-          search: `%${term}%`,
+        email: Raw((alias) => `LOWER(${alias}) LIKE :search ESCAPE '\\'`, {
+          search: `%${term.replace(/[\\%_]/g, '\\$&')}%`,
         }),
       },
       order: { email: 'ASC' },

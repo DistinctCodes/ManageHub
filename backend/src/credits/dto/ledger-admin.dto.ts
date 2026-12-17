@@ -14,6 +14,7 @@ import {
 } from 'class-validator';
 import { IsCurrencyCode } from '../../common/currency-code.decorator';
 import { transformCurrencyCode } from '../../common/currency-code';
+import { IsStellarPublicKey } from './stellar-public-key.validator';
 import { LedgerAccountKind } from '../enums/ledger-account-kind.enum';
 
 export class CreateLedgerAccountDto {
@@ -55,6 +56,7 @@ export class CreateLedgerAccountDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty()
+  @IsStellarPublicKey()
   externalPayoutAddress?: string;
 
   @ApiPropertyOptional()
@@ -77,6 +79,7 @@ export class UpdateLedgerAccountDto {
   @IsOptional()
   @IsString()
   @MaxLength(255)
+  @IsStellarPublicKey()
   externalPayoutAddress?: string;
 
   @ApiPropertyOptional({

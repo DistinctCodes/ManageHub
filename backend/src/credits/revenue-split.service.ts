@@ -128,10 +128,12 @@ export class RevenueSplitService {
     return this.getConfig(configId);
   }
 
-  async listConfigs(): Promise<RevenueSplitConfig[]> {
+  async listConfigs(skip?: number, take?: number): Promise<RevenueSplitConfig[]> {
     return this.configRepository.find({
       relations: { recipients: true },
-      order: { createdAt: 'DESC' },
+      order: { createdAt: 'DESC', id: 'DESC' },
+      skip,
+      take,
     });
   }
 

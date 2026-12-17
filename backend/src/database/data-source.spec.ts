@@ -25,7 +25,7 @@ describe('AppDataSource pool configuration (issue #1778)', () => {
 
     expect(DB_POOL_MIN).toBe(2);
     expect(DB_POOL_MAX).toBe(10);
-    expect(AppDataSource.options.extra).toEqual({ min: 2, max: 10 });
+    expect(AppDataSource.options.extra).toMatchObject({ min: 2, max: 10 });
   });
 
   it('reads DB_POOL_MIN/MAX from the environment when set', () => {
@@ -36,7 +36,7 @@ describe('AppDataSource pool configuration (issue #1778)', () => {
 
     expect(DB_POOL_MIN).toBe(5);
     expect(DB_POOL_MAX).toBe(25);
-    expect(AppDataSource.options.extra).toEqual({ min: 5, max: 25 });
+    expect(AppDataSource.options.extra).toMatchObject({ min: 5, max: 25 });
   });
 
   it('disables TLS by default outside production (issue #1956)', () => {

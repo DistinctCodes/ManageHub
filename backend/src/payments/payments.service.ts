@@ -22,6 +22,8 @@ import { UserRole } from '../auth/enums/user-role.enum';
 import { assertCurrencyCode } from '../common/currency-code';
 import { MetricsService } from '../common/metrics.service';
 import { withSpan } from '../common/tracing';
+import { assertBookingPayable } from './payment-booking-guard.util';
+import { toPagination } from './payments-query.util';
 import { Payment } from './entities/payment.entity';
 import { InitiatePaymentDto } from './dto/initiate-payment.dto';
 import {
@@ -116,12 +118,28 @@ export class PaymentsService {
         // ledger or a rail provider does not recognise (issue #1967).
         assertCurrencyCode(dto.currency);
 
+        await assertBookingPayable(
+          this.paymentRepository.manager,
+          this.config,
+          dto.bookingId,
+          userId,
+          dto.amount,
+        );
+
         const existing = await this.findByIdempotencyKey(
           userId,
           idempotencyKey,
         );
         if (existing) {
-          return this.assertSamePayload(existing, dto);
+          const replay = this.assertSamePayload(existing, dto);
+          // An earlier provider call failed: try the rail again.
+          if (
+            replay.status === PaymentStatus.INITIATED &&
+            !replay.providerReference
+          ) {
+            return this.progressToAwaitingConfirmation(replay);
+          }
+          return replay;
         }
 
         await this.assertBookingAvailable(dto.bookingId);
@@ -134,12 +152,14 @@ export class PaymentsService {
           resolution,
         );
 
+        let saved: Payment;
         try {
-          const saved = await this.paymentRepository.save(payment);
-          return await this.progressToAwaitingConfirmation(saved, resolution);
+          saved = await this.paymentRepository.save(payment);
         } catch (error) {
           return this.handleInsertConflict(error, userId, idempotencyKey, dto);
         }
+        // Provider errors propagate; the row stays INITIATED for a retry.
+        return this.progressToAwaitingConfirmation(saved, resolution);
       },
       {
         'payment.booking_id': dto.bookingId,
@@ -168,6 +188,13 @@ export class PaymentsService {
         if (payment.userId !== currentUser.id) {
           throw new ForbiddenException('You may not cancel this payment');
         }
+        // Void the open provider checkout first so it cannot be completed
+        // after local cancellation (#2249).
+        if (payment.providerReference) {
+          await this.railRegistry
+            .get(payment.rail)
+            .cancel?.(payment.providerReference);
+        }
         this.transitionStatus(payment, PaymentStatus.CANCELLED, 'cancellation');
         return this.paymentRepository.save(payment);
       },
@@ -187,8 +214,8 @@ export class PaymentsService {
     const isAdmin = currentUser.role === UserRole.ADMIN;
     if (!filters) {
       return isAdmin
-        ? this.paymentRepository.find()
-        : this.paymentRepository.find({ where: { userId: currentUser.id } });
+        ? this.paymentRepository.find({ take: toPagination().take, order: { createdAt: 'DESC' } })
+        : this.paymentRepository.find({ where: { userId: currentUser.id }, take: toPagination().take, order: { createdAt: 'DESC' } });
     }
 
     const where: FindOptionsWhere<Payment> = isAdmin
@@ -225,7 +252,7 @@ export class PaymentsService {
       : DEFAULT_PAGE_SIZE;
     const offsetSource =
       filters.offset ??
-      (filters.page ? (filters.page - 1) * (limitSource ?? DEFAULT_PAGE_SIZE) : 0);
+      (filters.page ? (filters.page - 1) * take : 0);
     const requestedOffset = Number(offsetSource);
     const skip = Number.isFinite(requestedOffset)
       ? Math.max(Math.floor(requestedOffset), 0)
@@ -286,6 +313,8 @@ export class PaymentsService {
       .createQueryBuilder('payment')
       .orderBy('payment.createdAt', 'DESC')
       .addOrderBy('payment.id', 'DESC')
+      // Full precision: a JS Date would truncate to milliseconds.
+      .addSelect('payment.createdAt::text', 'cursor_created_at')
       .take(limit + 1);
 
     if (currentUser.role !== UserRole.ADMIN) {
@@ -308,14 +337,20 @@ export class PaymentsService {
       );
     }
 
-    const rows = await query.getMany();
+    const { entities: rows, raw } = await query.getRawAndEntities();
     const hasMore = rows.length > limit;
     const items = hasMore ? rows.slice(0, limit) : rows;
     const last = items[items.length - 1];
 
     return {
       items,
-      nextCursor: hasMore && last ? encodePaymentCursor(last) : null,
+      nextCursor:
+        hasMore && last
+          ? encodePaymentCursor(
+              last,
+              raw.find((row) => row.payment_id === last.id)?.cursor_created_at,
+            )
+          : null,
     };
   }
 

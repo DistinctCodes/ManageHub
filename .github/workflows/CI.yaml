@@ -82,6 +82,9 @@ jobs:
       - name: Dependency hygiene (depcheck)
         run: npm run depcheck
 
+      - name: Contract error codes are in sync
+        run: npm run sync:contract-errors -- --check
+
       - name: Build (TypeScript check)
         run: npm run build
 

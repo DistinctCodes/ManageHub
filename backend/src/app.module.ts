@@ -25,7 +25,7 @@ import {
   createThrottlerRedisClient,
   RedisThrottlerStorage,
 } from './common/redis-throttler.storage';
-import { buildDatabaseSslOptions } from './database/database-ssl';
+import { buildTypeOrmOptions } from './database/typeorm-options';
 
 @Module({
   imports: [
@@ -61,33 +61,11 @@ import { buildDatabaseSslOptions } from './database/database-ssl';
     }),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        type: 'postgres',
-        host: config.get<string>('DATABASE_HOST'),
-        port: config.get<number>('DATABASE_PORT', 5432),
-        username: config.get<string>('DATABASE_USERNAME'),
-        password: config.get<string>('DATABASE_PASSWORD'),
-        database: config.get<string>('DATABASE_NAME'),
+      // ConfigModule has loaded .env into process.env by the time this runs.
+      // The builder is shared with the migration CLI (database/data-source.ts).
+      useFactory: () => ({
+        ...buildTypeOrmOptions(process.env),
         autoLoadEntities: true,
-        synchronize: false,
-        // TLS for managed Postgres (issue #1956) — the shared builder below
-        // is also used by src/database/data-source.ts so the migration CLI
-        // connects with identical settings; a misconfigured CA fails fast.
-        ssl: buildDatabaseSslOptions({
-          NODE_ENV: process.env.NODE_ENV,
-          DATABASE_SSL: config.get<string>('DATABASE_SSL'),
-          DATABASE_SSL_CA: config.get<string>('DATABASE_SSL_CA'),
-        }),
-        // Env-configurable pool bounds and timeouts (#2202) — see
-        // src/database/data-source.ts for the matching CLI/migration
-        // DataSource and the defaults these fall back to.
-        extra: {
-          min: config.get<number>('DB_POOL_MIN', 2),
-          max: config.get<number>('DB_POOL_MAX', 10),
-          connectionTimeoutMillis: config.get<number>('DB_CONNECTION_TIMEOUT_MS', 10_000),
-          idleTimeoutMillis: config.get<number>('DB_IDLE_TIMEOUT_MS', 30_000),
-          statement_timeout: config.get<number>('DB_STATEMENT_TIMEOUT_MS', 30_000),
-        },
       }),
     }),
     // Backs the Soroban escrow submission queue (issue #1574) — see

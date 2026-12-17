@@ -25,6 +25,7 @@
     "index-audit": "node scripts/index-audit.js",
     "dead-modules": "node scripts/check-dead-modules.js",
     "check:migrations": "node scripts/check-migration-timestamps.js",
+    "sync:contract-errors": "node scripts/sync-contract-errors.js",
     "depcheck": "depcheck --ignores=@nestjs/schematics,@types/jest,source-map-support,ts-loader,tsconfig-paths",
     "demo:seed": "node scripts/demo-data.js seed",
     "demo:clear": "node scripts/demo-data.js clear",
