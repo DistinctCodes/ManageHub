@@ -16,6 +16,7 @@ import {
   RetentionFailureAlert,
   runRetentionWithAlerting,
 } from './retention-alerting.util';
+import { pruneExtraRetentionTables } from './retention-extra-prune.helper';
 import {
   buildRetentionDryRunResult,
   DryRunResult,
@@ -28,6 +29,8 @@ export interface RetentionSummary {
   dryRun: boolean;
   walletKeyAccessLogSampleIds: string[];
   meteredUsageEventsSampleIds: string[];
+  /** #2238: rows pruned (or that would be, in dry-run) from the extra tables. */
+  extraTables?: Record<string, number>;
 }
 
 export interface RetentionRunOptions {
@@ -119,6 +122,12 @@ export class RetentionService {
 
     const dryRun = options.dryRun ?? false;
     const batchSize = this.resolveBatchSize(options.batchSize);
+    const extraTables = await pruneExtraRetentionTables(
+      this.accessLogRepository.manager,
+      cutoff,
+      batchSize,
+      dryRun,
+    );
 
     if (dryRun) {
       const accessPreview = await this.previewOlderThan(
@@ -138,6 +147,7 @@ export class RetentionService {
         dryRun: true,
         walletKeyAccessLogSampleIds: accessPreview.sampleIds,
         meteredUsageEventsSampleIds: usagePreview.sampleIds,
+        extraTables,
       };
     }
 
@@ -163,6 +173,7 @@ export class RetentionService {
       dryRun: false,
       walletKeyAccessLogSampleIds: [],
       meteredUsageEventsSampleIds: [],
+      extraTables,
     };
   }
 
