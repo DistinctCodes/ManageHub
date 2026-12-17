@@ -65,6 +65,14 @@ export class SettlementBatch {
   @Column({ type: 'text', nullable: true })
   notes: string | null;
 
+  /** Admin who created the batch by hand; null for scheduled runs. */
+  @Column({ type: 'uuid', name: 'created_by', nullable: true })
+  createdBy: string | null;
+
+  /** Second admin who approved a batch above the dual-approval threshold. */
+  @Column({ type: 'uuid', name: 'approved_by', nullable: true })
+  approvedBy: string | null;
+
   @OneToMany(() => SettlementPayout, (payout) => payout.batch)
   payouts: SettlementPayout[];
 

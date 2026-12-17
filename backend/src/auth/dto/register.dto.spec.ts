@@ -35,7 +35,7 @@ describe('RegisterDto password policy (issue #1954)', () => {
     });
     expect(errors.map((e) => e.constraints)).toContainEqual(
       expect.objectContaining({
-        maxLength: expect.stringMatching(/at most 72/i),
+        maxBytes: expect.stringMatching(/at most 72 bytes/i),
       }),
     );
   });
@@ -60,5 +60,16 @@ describe('RegisterDto password policy (issue #1954)', () => {
         }),
       );
     }
+  });
+
+  it('rejects a 30-emoji password that is over 72 bytes', async () => {
+    const dto = Object.assign(new RegisterDto(), {
+      email: 'user@example.com',
+      password: '\u{1F600}'.repeat(30),
+    });
+
+    const errors = await validate(dto);
+
+    expect(errors[0]?.constraints).toHaveProperty('maxBytes');
   });
 });
