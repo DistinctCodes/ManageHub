@@ -1,6 +1,6 @@
 # Upgrading the Contracts
 
-[![Contracts CI](https://github.com/DistinctCodes/ManageHub/actions/workflows/contracts.yml/badge.svg)](https://github.com/DistinctCodes/ManageHub/actions/workflows/contracts.yml)
+[![Contracts CI](https://github.com/DistinctCodes/ManageHub/actions/workflows/CI.yaml/badge.svg)](https://github.com/DistinctCodes/ManageHub/actions/workflows/CI.yaml)
 
 ## Migrating existing Escrow storage (#1887)
 
