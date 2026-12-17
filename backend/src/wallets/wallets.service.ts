@@ -6,10 +6,11 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { EntityManager, IsNull, Repository } from 'typeorm';
 import { Keypair, StrKey } from '@stellar/stellar-sdk';
 import { WalletAccount } from './entities/wallet-account.entity';
+import { WalletKeyMaterial } from './entities/wallet-key-material.entity';
 import { WalletKeyAccessLog } from './entities/wallet-key-access-log.entity';
 import { WalletLedgerEntry } from './entities/wallet-ledger-entry.entity';
 import { WalletLinkChallenge } from './entities/wallet-link-challenge.entity';
@@ -80,7 +81,7 @@ export class WalletsService {
     });
     if (existing) {
       return existing.deletedAt
-        ? this.reviveDeletedAccount(existing)
+        ? this.restoreAsCustodial(existing)
         : existing;
     }
 
@@ -98,7 +99,7 @@ export class WalletsService {
           withDeleted: true,
         });
         if (winner) {
-          return winner.deletedAt ? this.reviveDeletedAccount(winner) : winner;
+          return winner.deletedAt ? this.restoreAsCustodial(winner) : winner;
         }
       }
       throw error;
@@ -369,6 +370,35 @@ export class WalletsService {
     }
   }
 
+  /**
+   * Only a deleted custodial account is revived as it was. A deleted external
+   * link is replaced by a fresh custodial wallet on the same row, because the
+   * user_id constraint allows one account per user.
+   */
+  private async restoreAsCustodial(
+    account: WalletAccount,
+  ): Promise<WalletAccount> {
+    if (account.custodyType === WalletCustodyType.CUSTODIAL) {
+      return this.reviveDeletedAccount(account);
+    }
+    return this.walletAccountRepository.manager.transaction(async (manager) => {
+      const hasOldKey = await manager
+        .getRepository(WalletKeyMaterial)
+        .count({ where: { walletAccountId: account.id } });
+      if (hasOldKey) {
+        throw new ConflictException(
+          'This account was custodial before linking an external wallet; ask support to restore it',
+        );
+      }
+      const repository = manager.getRepository(WalletAccount);
+      account.address = await this.keyCustody.provisionKeypair(account.id, manager);
+      account.custodyType = WalletCustodyType.CUSTODIAL;
+      account.status = WalletStatus.ACTIVE;
+      account.deletedAt = null;
+      return repository.save(account);
+    });
+  }
+
   private async reviveDeletedAccount(
     account: WalletAccount,
   ): Promise<WalletAccount> {
@@ -469,10 +499,14 @@ export class WalletsService {
     let valid: boolean;
     try {
       const keypair = Keypair.fromPublicKey(address);
-      valid = keypair.verify(
-        Buffer.from(message, 'utf8'),
-        Buffer.from(signatureBase64, 'base64'),
-      );
+      const signature = Buffer.from(signatureBase64, 'base64');
+      // SEP-53 (Freighter signMessage) first, then a raw signature for CLI users.
+      const sep53 = createHash('sha256')
+        .update(`Stellar Signed Message:\n${message}`, 'utf8')
+        .digest();
+      valid =
+        keypair.verify(sep53, signature) ||
+        keypair.verify(Buffer.from(message, 'utf8'), signature);
     } catch {
       valid = false;
     }
