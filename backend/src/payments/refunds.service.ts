@@ -14,6 +14,7 @@ import { PaymentStatus } from './enums/payment-status.enum';
 import { assertValidTransition } from './payment-state-machine';
 import { PaymentRailRegistry } from './payment-rail-registry';
 import { PaymentsGateway } from './payments.gateway';
+import { MetricsService } from '../common/metrics.service';
 import { retryWithBackoff } from './utils/retry-with-backoff';
 import {
   addMinorUnits,
@@ -48,6 +49,7 @@ export class RefundsService {
     private readonly refundRepository: Repository<Refund>,
     private readonly railRegistry: PaymentRailRegistry,
     private readonly gateway: PaymentsGateway,
+    private readonly metrics?: MetricsService,
   ) {}
 
   async getRefundedAmounts(paymentIds: string[]): Promise<Map<string, number>> {
@@ -86,6 +88,17 @@ export class RefundsService {
       throw new BadRequestException('Refund reason is required');
     }
 
+    // Refused before anything is booked: the provider could not be told what
+    // to refund. A missing payment is reported by bookRefund below.
+    const target = await this.paymentRepository.findOne({
+      where: { id: paymentId },
+    });
+    if (target && !target.providerReference) {
+      throw new UnprocessableEntityException(
+        'Payment has no provider reference; refund it manually with the provider',
+      );
+    }
+
     const { payment, refund } =
       await this.paymentRepository.manager.transaction(async (manager) =>
         this.bookRefund(manager, paymentId, amount, reason, actorId),
@@ -103,7 +116,7 @@ export class RefundsService {
         () =>
           this.railRegistry
             .get(payment.rail)
-            .refund(payment.providerReference ?? '', amount),
+            .refund(payment.providerReference, amount),
         { maxAttempts: 3, baseDelayMs: 50, maxDelayMs: 500 },
       );
     } catch (error) {
@@ -168,7 +181,13 @@ export class RefundsService {
         : PaymentStatus.PARTIALLY_REFUNDED;
 
     if (nextStatus !== payment.status) {
-      assertValidTransition(payment.status, nextStatus);
+      assertValidTransition(payment.status, nextStatus, {
+        paymentId: payment.id,
+        source: 'refund',
+        logger: this.logger,
+        metrics: this.metrics,
+      });
+      this.metrics?.recordPaymentTransition(payment.status, nextStatus);
       payment.status = nextStatus;
     }
     const savedPayment = await manager.getRepository(Payment).save(payment);

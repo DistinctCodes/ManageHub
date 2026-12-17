@@ -379,3 +379,26 @@ describe('PaymentsService', () => {
     });
   });
 });
+
+describe('PaymentsService.findAllPage date bounds', () => {
+  it('treats a date-only `to` as the end of that day', async () => {
+    const query: any = {};
+    for (const method of ['orderBy', 'addOrderBy', 'take', 'andWhere', 'addSelect']) {
+      query[method] = jest.fn(() => query);
+    }
+    query.getMany = jest.fn(async () => []);
+    query.getRawAndEntities = jest.fn(async () => ({ entities: [], raw: [] }));
+    const service = new PaymentsService(
+      { createQueryBuilder: () => query } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+
+    await service.findAllPage({ id: 'a', role: 'admin' } as any, { to: '2026-01-31' });
+
+    expect(query.andWhere).toHaveBeenCalledWith('payment.createdAt <= :to', {
+      to: new Date('2026-01-31T23:59:59.999Z'),
+    });
+  });
+});

@@ -72,7 +72,10 @@ const ALLOWED_TRANSITIONS: Record<PaymentStatus, PaymentStatus[]> = {
   // A later partial refund can complete into a full refund; the status
   // itself doesn't change on every additional partial (the refund ledger
   // tracks that), only when the refunded total reaches the captured amount.
-  [PaymentStatus.PARTIALLY_REFUNDED]: [PaymentStatus.REFUNDED],
+  [PaymentStatus.PARTIALLY_REFUNDED]: [
+    PaymentStatus.REFUNDED,
+    PaymentStatus.DISPUTED,
+  ],
   // Admin recovery actions (issue #1572) — mark-resolved-manually or void.
   [PaymentStatus.MANUAL_REVIEW]: [
     PaymentStatus.CONFIRMED,
@@ -81,7 +84,12 @@ const ALLOWED_TRANSITIONS: Record<PaymentStatus, PaymentStatus[]> = {
   ],
   // Merchant-favor dispute resolution is an explicit admin action; only
   // the payments admin surface is allowed to take this path.
-  [PaymentStatus.DISPUTED]: [PaymentStatus.REFUNDED, PaymentStatus.CONFIRMED],
+  [PaymentStatus.DISPUTED]: [
+    PaymentStatus.REFUNDED,
+    PaymentStatus.CONFIRMED,
+    // A dispute on a partially refunded payment resolved for the merchant.
+    PaymentStatus.PARTIALLY_REFUNDED,
+  ],
   [PaymentStatus.VOIDED]: [],
   [PaymentStatus.CANCELLED]: [],
 };
