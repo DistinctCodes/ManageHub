@@ -4,6 +4,7 @@ import {
   Get,
   Query,
   StreamableFile,
+  UnprocessableEntityException,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -72,7 +73,7 @@ export class AdminAuditController {
     description:
       `Streams the same rows as GET /admin/audit/actions as a CSV file, ` +
       `optionally narrowed to an inclusive [from, to] date range and/or a ` +
-      `single action type. Capped at ${ADMIN_AUDIT_EXPORT_MAX_ROWS} rows, ` +
+      `single action type. Returns 422 above ${ADMIN_AUDIT_EXPORT_MAX_ROWS} rows; ` +
       `newest first. The export itself is recorded as an audit event.`,
   })
   @ApiQuery({
@@ -116,8 +117,22 @@ export class AdminAuditController {
       from: fromDate,
       to: toDate,
       action,
-      limit: ADMIN_AUDIT_EXPORT_MAX_ROWS,
+      // One extra row tells a full export apart from a truncated one.
+      limit: ADMIN_AUDIT_EXPORT_MAX_ROWS + 1,
     });
+    if (logs.length > ADMIN_AUDIT_EXPORT_MAX_ROWS) {
+      if (currentUser) {
+        await this.audit.record({
+          actorId: currentUser.id,
+          action: AdminActionType.AUDIT_EXPORT,
+          targetType: 'AdminActionLog',
+          detail: `rejected: more than ${ADMIN_AUDIT_EXPORT_MAX_ROWS} rows`,
+        });
+      }
+      throw new UnprocessableEntityException(
+        `More than ${ADMIN_AUDIT_EXPORT_MAX_ROWS} actions match; narrow the from/to range`,
+      );
+    }
     const csv = exportAdminAuditToCsv(logs);
 
     if (currentUser) {
