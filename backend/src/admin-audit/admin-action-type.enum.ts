@@ -77,4 +77,17 @@ export enum AdminActionType {
    * was read.
    */
   AUDIT_EXPORT = 'audit_export',
+  PAYMENT_REFUND = 'payment_refund',
+  PAYMENT_FORCE_RECONCILE = 'payment_force_reconcile',
+  WALLET_FUND = 'wallet_fund',
+  LEDGER_ACCOUNT_CREATE = 'ledger_account_create',
+  LEDGER_ACCOUNT_UPDATE = 'ledger_account_update',
+  CREDIT_ADJUST = 'credit_adjust',
+  SPLIT_CONFIG_CREATE = 'split_config_create',
+  SPLIT_CONFIG_REPLACE_RECIPIENTS = 'split_config_replace_recipients',
+  PAYMENT_SPLIT_ATTACH = 'payment_split_attach',
+  PAYMENT_TOP_UP_MARK = 'payment_top_up_mark',
+  PAYMENT_CREDIT_SWEEP = 'payment_credit_sweep',
+  SETTLEMENT_RUN = 'settlement_run',
+  SETTLEMENT_BATCH_CREATE = 'settlement_batch_create',
 }

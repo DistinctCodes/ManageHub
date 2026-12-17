@@ -237,6 +237,7 @@ export class CreditsAdminController {
   @ApiResponse({ status: 201, type: LedgerAccountResponseDto })
   async createAccount(
     @Body() dto: CreateLedgerAccountDto,
+    @CurrentUser() currentUser: RequestUser,
   ): Promise<LedgerAccountResponseDto> {
     const account = await this.ledger.getOrCreateAccount({
       kind: dto.kind,
@@ -246,6 +247,7 @@ export class CreditsAdminController {
       externalPayoutAddress: dto.externalPayoutAddress ?? null,
       label: dto.label ?? null,
     });
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.LEDGER_ACCOUNT_CREATE, targetType: 'LedgerAccount', targetId: account.id, detail: `kind=${dto.kind}` });
     return LedgerAccountResponseDto.fromEntity(account);
   }
 
@@ -261,6 +263,7 @@ export class CreditsAdminController {
   async updateAccount(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateLedgerAccountDto,
+    @CurrentUser() currentUser: RequestUser,
   ): Promise<LedgerAccountResponseDto> {
     const account = await this.ledger.updateAccountPolicy(id, {
       overdraftLimit: dto.overdraftLimit,
@@ -271,6 +274,7 @@ export class CreditsAdminController {
       frozen: dto.frozen,
       label: dto.label,
     });
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.LEDGER_ACCOUNT_UPDATE, targetType: 'LedgerAccount', targetId: id, detail: JSON.stringify(dto) });
     return LedgerAccountResponseDto.fromEntity(account);
   }
 
@@ -304,6 +308,7 @@ export class CreditsAdminController {
       reason: dto.reason,
       actorId: currentUser.id,
     });
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.CREDIT_ADJUST, targetType: 'User', targetId: dto.userId, detail: `delta=${dto.delta}; currency=${dto.currency}; reason=${dto.reason}` });
     return LedgerTransactionResponseDto.fromEntity(transaction);
   }
 
@@ -338,12 +343,14 @@ export class CreditsAdminController {
   @ApiResponse({ status: 201, type: RevenueSplitConfigResponseDto })
   async createSplit(
     @Body() dto: CreateRevenueSplitConfigDto,
+    @CurrentUser() currentUser: RequestUser,
   ): Promise<RevenueSplitConfigResponseDto> {
     const config = await this.splits.createConfig({
       name: dto.name,
       description: dto.description ?? null,
       recipients: dto.recipients,
     });
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.SPLIT_CONFIG_CREATE, targetType: 'RevenueSplitConfig', targetId: config.id, detail: config.name });
     return RevenueSplitConfigResponseDto.fromEntity(config);
   }
 
@@ -384,8 +391,10 @@ export class CreditsAdminController {
   async replaceRecipients(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ReplaceSplitRecipientsDto,
+    @CurrentUser() currentUser: RequestUser,
   ): Promise<RevenueSplitConfigResponseDto> {
     const config = await this.splits.replaceRecipients(id, dto.recipients);
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.SPLIT_CONFIG_REPLACE_RECIPIENTS, targetType: 'RevenueSplitConfig', targetId: id, detail: config.name });
     return RevenueSplitConfigResponseDto.fromEntity(config);
   }
 
@@ -443,11 +452,13 @@ export class CreditsAdminController {
   async attachSplitConfig(
     @Param('paymentId', ParseUUIDPipe) paymentId: string,
     @Body() dto: AttachSplitConfigDto,
+    @CurrentUser() currentUser: RequestUser,
   ): Promise<PaymentCreditApplicationResponseDto> {
     const application = await this.paymentCredits.attachSplitConfig(
       paymentId,
       dto.splitConfigId,
     );
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.PAYMENT_SPLIT_ATTACH, targetType: 'Payment', targetId: paymentId, detail: dto.splitConfigId });
     return PaymentCreditApplicationResponseDto.fromEntity(application);
   }
 
@@ -484,8 +495,10 @@ export class CreditsAdminController {
   @ApiResponse({ status: 201, type: PaymentCreditApplicationResponseDto })
   async markAsTopUp(
     @Param('paymentId', ParseUUIDPipe) paymentId: string,
+    @CurrentUser() currentUser: RequestUser,
   ): Promise<PaymentCreditApplicationResponseDto> {
     const application = await this.paymentCredits.markAsTopUp(paymentId);
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.PAYMENT_TOP_UP_MARK, targetType: 'Payment', targetId: paymentId, detail: null });
     return PaymentCreditApplicationResponseDto.fromEntity(application);
   }
 
@@ -494,10 +507,12 @@ export class CreditsAdminController {
     summary: 'Run the confirmed-payment credit sweep immediately',
   })
   @ApiResponse({ status: 200, type: PaymentSweepResponseDto })
-  async sweepPayments(): Promise<PaymentSweepResponseDto> {
-    return PaymentSweepResponseDto.fromView(
-      await this.paymentCredits.sweepConfirmedPayments(),
-    );
+  async sweepPayments(
+    @CurrentUser() currentUser: RequestUser,
+  ): Promise<PaymentSweepResponseDto> {
+    const view = await this.paymentCredits.sweepConfirmedPayments();
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.PAYMENT_CREDIT_SWEEP, targetType: 'Payment', targetId: null, detail: null });
+    return PaymentSweepResponseDto.fromView(view);
   }
 
   // ── settlement ─────────────────────────────────────────────────────────
@@ -511,10 +526,12 @@ export class CreditsAdminController {
       'relies on.',
   })
   @ApiResponse({ status: 200, type: SettlementRunResponseDto })
-  async runSettlement(): Promise<SettlementRunResponseDto> {
-    return SettlementRunResponseDto.fromView(
-      await this.settlement.runSettlement(),
-    );
+  async runSettlement(
+    @CurrentUser() currentUser: RequestUser,
+  ): Promise<SettlementRunResponseDto> {
+    const view = await this.settlement.runSettlement();
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.SETTLEMENT_RUN, targetType: 'SettlementBatch', targetId: null, detail: null });
+    return SettlementRunResponseDto.fromView(view);
   }
 
   @Post('settlement/batches')
@@ -529,6 +546,7 @@ export class CreditsAdminController {
   @ApiResponse({ status: 201, type: SettlementBatchResponseDto })
   async createBatch(
     @Body() dto: CreateSettlementBatchDto,
+    @CurrentUser() currentUser: RequestUser,
   ): Promise<SettlementBatchResponseDto | null> {
     const currency = (
       dto.currency ?? this.credits.defaultCurrency()
@@ -539,6 +557,7 @@ export class CreditsAdminController {
           dto.splitConfigName,
         )
       : await this.settlement.createNetPayableBatch(currency);
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.SETTLEMENT_BATCH_CREATE, targetType: 'SettlementBatch', targetId: batch?.id ?? null, detail: `currency=${currency}` });
     return batch ? SettlementBatchResponseDto.fromEntity(batch) : null;
   }
 

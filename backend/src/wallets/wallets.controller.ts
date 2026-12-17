@@ -21,6 +21,8 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequestUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../auth/enums/user-role.enum';
+import { AdminActionLogService } from '../admin-audit/admin-action-log.service';
+import { AdminActionType } from '../admin-audit/admin-action-type.enum';
 import { WalletsService } from './wallets.service';
 import { WalletLinkIdempotencyService } from './wallet-link-idempotency.service';
 import { WalletResponseDto } from './dto/wallet-response.dto';
@@ -42,6 +44,7 @@ export class WalletsController {
   constructor(
     private readonly walletsService: WalletsService,
     private readonly idempotency: WalletLinkIdempotencyService,
+    private readonly audit: AdminActionLogService,
   ) {}
 
   @Get('me')
@@ -156,6 +159,7 @@ export class WalletsController {
       dto.reason,
       currentUser.id,
     );
+    await this.audit.record({ actorId: currentUser.id, action: AdminActionType.WALLET_FUND, targetType: 'User', targetId: userId, detail: `amount=${dto.amount}; reason=${dto.reason}` });
     const view = await this.walletsService.getWalletStatus(userId);
     return WalletResponseDto.fromView(view);
   }
