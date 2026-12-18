@@ -65,7 +65,7 @@ describe("buildContentSecurityPolicy", () => {
     expect(policy.get("script-src")).toContain("'unsafe-eval'");
     expect(policy.get("connect-src")).toEqual([
       "'self'",
-      "http://localhost:6000",
+      "http://localhost:6100",
       "ws:",
       "wss:",
     ]);

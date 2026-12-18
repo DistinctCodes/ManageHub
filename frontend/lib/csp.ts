@@ -20,7 +20,8 @@ interface CspEnv {
   NEXT_PUBLIC_SENTRY_DSN?: string;
 }
 
-const DEV_API_ORIGIN = "http://localhost:6000";
+// Keep in sync with DEV_API_BASE_URL in lib/env.ts (backend default: 6100).
+const DEV_API_ORIGIN = "http://localhost:6100";
 
 /** Origin (scheme://host[:port]) of an http(s) URL, or null when invalid. */
 export function toOrigin(value: string | undefined): string | null {
