@@ -67,7 +67,7 @@ describe("usePaymentStatus", () => {
     const invalidate = vi.spyOn(client, "invalidateQueries").mockResolvedValue();
     const view = render(<QueryClientProvider client={client}><Probe accessToken={null} /></QueryClientProvider>);
 
-    expect(io).toHaveBeenLastCalledWith("/payments", expect.objectContaining({
+    expect(io).toHaveBeenLastCalledWith(`${window.location.origin}/payments`, expect.objectContaining({
       auth: {},
       withCredentials: true,
     }));

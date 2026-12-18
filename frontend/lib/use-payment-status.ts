@@ -3,22 +3,35 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { io, type Socket } from "socket.io-client";
+import { getApiBaseUrl } from "@/lib/env";
 import type { Payment } from "@/lib/payments-api";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
-const API_ORIGIN = API_BASE_URL ? new URL(API_BASE_URL).origin : "";
-/** Poll when the socket is down or silent for this long (matches the backend docs). */
+/** Poll when the socket is silent for this long while connected. */
 const POLL_FALLBACK_MS = 60_000;
+/** Poll faster while disconnected so status catches up sooner. */
+const DISCONNECTED_POLL_MS = 5_000;
 
 interface PaymentUpdateEvent {
   paymentId: string;
   status: Payment["status"];
 }
 
+function resolveApiOrigin(): string {
+  try {
+    const base = getApiBaseUrl();
+    if (base) return new URL(base).origin;
+  } catch {
+    // Fall back to the current origin when env config is invalid.
+  }
+  if (typeof window !== "undefined") return window.location.origin;
+  return "";
+}
+
 /**
  * Subscribes to the backend `/payments` gateway and keeps the React Query
  * cache for `["payments", "detail", paymentId]` in sync. If the socket is
- * disconnected, or no event arrives for 60 seconds, the query is refetched.
+ * disconnected the query is refetched every 5 seconds; while connected, it is
+ * refetched when no event arrives for 60 seconds.
  */
 export function usePaymentStatus(paymentId: string, accessToken: string | null): void {
   const queryClient = useQueryClient();
@@ -28,12 +41,18 @@ export function usePaymentStatus(paymentId: string, accessToken: string | null):
 
     const queryKey = ["payments", "detail", paymentId];
     let lastEventAt = Date.now();
+    const apiOrigin = resolveApiOrigin();
 
-    const socket: Socket = io(`${API_ORIGIN}/payments`, {
+    const socket: Socket = io(`${apiOrigin}/payments`, {
       auth: accessToken ? { token: accessToken } : {},
       withCredentials: true,
       transports: ["websocket"],
     });
+
+    const refetchNow = () => {
+      lastEventAt = Date.now();
+      void queryClient.invalidateQueries({ queryKey });
+    };
 
     socket.on("connect", () => {
       socket.emit("subscribe", paymentId);
@@ -48,12 +67,20 @@ export function usePaymentStatus(paymentId: string, accessToken: string | null):
       void queryClient.invalidateQueries({ queryKey });
     });
 
+    socket.on("connection:error", () => {
+      refetchNow();
+    });
+    socket.on("subscribe:error", () => {
+      refetchNow();
+    });
+
     const timer = setInterval(() => {
-      if (!socket.connected || Date.now() - lastEventAt >= POLL_FALLBACK_MS) {
-        lastEventAt = Date.now();
-        void queryClient.invalidateQueries({ queryKey });
+      const disconnected = !socket.connected;
+      const stale = Date.now() - lastEventAt >= POLL_FALLBACK_MS;
+      if (disconnected || stale) {
+        refetchNow();
       }
-    }, POLL_FALLBACK_MS);
+    }, DISCONNECTED_POLL_MS);
 
     return () => {
       clearInterval(timer);
