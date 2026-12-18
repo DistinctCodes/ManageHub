@@ -30,7 +30,8 @@ function resolveApiOrigin(): string {
 /**
  * Subscribes to the backend `/payments` gateway and keeps the React Query
  * cache for `["payments", "detail", paymentId]` in sync. If the socket is
- * disconnected, or no event arrives for 60 seconds, the query is refetched.
+ * disconnected the query is refetched every 5 seconds; while connected, it is
+ * refetched when no event arrives for 60 seconds.
  */
 export function usePaymentStatus(paymentId: string, accessToken: string | null): void {
   const queryClient = useQueryClient();
