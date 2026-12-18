@@ -226,6 +226,16 @@ export function searchUsers(query: string): Promise<AdminUser[]> {
   );
 }
 
+export function updateUserRole(
+  userId: string,
+  role: AdminUser["role"],
+): Promise<AdminUser> {
+  return adminFetch<AdminUser>(`/auth/users/${encodeURIComponent(userId)}/role`, {
+    method: "PATCH",
+    body: JSON.stringify({ role }),
+  });
+}
+
 export function createAccount(
   input: CreateLedgerAccountInput,
 ): Promise<LedgerAccount> {
@@ -436,4 +446,38 @@ export function sweepPayments(): Promise<unknown> {
     service: "admin",
     method: "POST",
   });
+}
+// -- audit actions (admin) ------------------------------------------------
+
+export interface AuditAction {
+  id: string;
+  action: string;
+  actorId: string | null;
+  actorEmail?: string | null;
+  targetType?: string | null;
+  targetId?: string | null;
+  createdAt: string;
+  metadata?: Record<string, unknown> | null;
+}
+
+export interface AuditActionPage {
+  data: AuditAction[];
+  nextCursor?: string | null;
+}
+
+export function listAuditActions(params?: {
+  action?: string;
+  from?: string;
+  to?: string;
+  cursor?: string;
+  limit?: number;
+}): Promise<AuditActionPage> {
+  const search = new URLSearchParams();
+  if (params?.action) search.set("action", params.action);
+  if (params?.from) search.set("from", params.from);
+  if (params?.to) search.set("to", params.to);
+  if (params?.cursor) search.set("cursor", params.cursor);
+  if (params?.limit) search.set("limit", String(params.limit));
+  const query = search.toString();
+  return adminFetch<AuditActionPage>(`/admin/audit/actions${query ? `?${query}` : ""}`);
 }
