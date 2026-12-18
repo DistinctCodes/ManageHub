@@ -229,8 +229,8 @@ export function searchUsers(query: string): Promise<AdminUser[]> {
 export function updateUserRole(
   userId: string,
   role: AdminUser["role"],
-): Promise<AdminUser> {
-  return adminFetch<AdminUser>(`/auth/users/${encodeURIComponent(userId)}/role`, {
+): Promise<Pick<AdminUser, "id" | "role">> {
+  return adminFetch<Pick<AdminUser, "id" | "role">>(`/auth/users/${encodeURIComponent(userId)}/role`, {
     method: "PATCH",
     body: JSON.stringify({ role }),
   });
@@ -447,37 +447,34 @@ export function sweepPayments(): Promise<unknown> {
     method: "POST",
   });
 }
-// -- audit actions (admin) ------------------------------------------------
 
+// ── audit actions (admin) ────────────────────────────────────────────────
+
+/** Mirrors the backend's AdminActionLogResponseDto. */
 export interface AuditAction {
   id: string;
+  actorId: string;
   action: string;
-  actorId: string | null;
-  actorEmail?: string | null;
-  targetType?: string | null;
-  targetId?: string | null;
+  targetType: string;
+  targetId: string | null;
+  detail: string | null;
+  ip: string | null;
+  userAgent: string | null;
   createdAt: string;
-  metadata?: Record<string, unknown> | null;
 }
 
-export interface AuditActionPage {
-  data: AuditAction[];
-  nextCursor?: string | null;
-}
-
+/** Newest first. The API returns a bare array, paged by page/pageSize (max 100). */
 export function listAuditActions(params?: {
   action?: string;
-  from?: string;
-  to?: string;
-  cursor?: string;
-  limit?: number;
-}): Promise<AuditActionPage> {
+  page?: number;
+  pageSize?: number;
+}): Promise<AuditAction[]> {
   const search = new URLSearchParams();
   if (params?.action) search.set("action", params.action);
-  if (params?.from) search.set("from", params.from);
-  if (params?.to) search.set("to", params.to);
-  if (params?.cursor) search.set("cursor", params.cursor);
-  if (params?.limit) search.set("limit", String(params.limit));
+  if (params?.page) search.set("page", String(params.page));
+  if (params?.pageSize) search.set("pageSize", String(params.pageSize));
   const query = search.toString();
-  return adminFetch<AuditActionPage>(`/admin/audit/actions${query ? `?${query}` : ""}`);
+  return adminFetch<AuditAction[]>(
+    `/admin/audit/actions${query ? `?${query}` : ""}`,
+  );
 }
