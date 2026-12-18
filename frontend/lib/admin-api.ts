@@ -226,6 +226,16 @@ export function searchUsers(query: string): Promise<AdminUser[]> {
   );
 }
 
+export function updateUserRole(
+  userId: string,
+  role: AdminUser["role"],
+): Promise<Pick<AdminUser, "id" | "role">> {
+  return adminFetch<Pick<AdminUser, "id" | "role">>(`/auth/users/${encodeURIComponent(userId)}/role`, {
+    method: "PATCH",
+    body: JSON.stringify({ role }),
+  });
+}
+
 export function createAccount(
   input: CreateLedgerAccountInput,
 ): Promise<LedgerAccount> {
@@ -436,4 +446,35 @@ export function sweepPayments(): Promise<unknown> {
     service: "admin",
     method: "POST",
   });
+}
+
+// ── audit actions (admin) ────────────────────────────────────────────────
+
+/** Mirrors the backend's AdminActionLogResponseDto. */
+export interface AuditAction {
+  id: string;
+  actorId: string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  detail: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  createdAt: string;
+}
+
+/** Newest first. The API returns a bare array, paged by page/pageSize (max 100). */
+export function listAuditActions(params?: {
+  action?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<AuditAction[]> {
+  const search = new URLSearchParams();
+  if (params?.action) search.set("action", params.action);
+  if (params?.page) search.set("page", String(params.page));
+  if (params?.pageSize) search.set("pageSize", String(params.pageSize));
+  const query = search.toString();
+  return adminFetch<AuditAction[]>(
+    `/admin/audit/actions${query ? `?${query}` : ""}`,
+  );
 }
