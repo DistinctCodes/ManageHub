@@ -49,7 +49,8 @@ const MAX_POLL_ATTEMPTS = 20; // ~60 s total
 type Phase =
   | "fast-path"   // calling verify-return
   | "polling"     // fallback: polling GET /payments/:id
-  | "success"     // payment confirmed / non-pending terminal status
+  | "success"     // payment confirmed / refunded
+  | "failed"      // terminal but not successful
   | "timeout"     // gave up after MAX_POLL_ATTEMPTS
   | "error"       // hard error (network, 4xx, missing paymentId)
   | "no-id";      // paymentId absent from query string
@@ -60,6 +61,10 @@ function terminalStatus(status: string): boolean {
     "PARTIALLY_REFUNDED", "MANUAL_REVIEW", "DISPUTED", "VOIDED",
     "CANCELLED",
   ].includes(status);
+}
+
+function successStatus(status: string): boolean {
+  return ["CONFIRMED", "REFUNDED", "PARTIALLY_REFUNDED"].includes(status);
 }
 
 function statusLabel(status: string): string {
@@ -139,7 +144,7 @@ function PaymentReturnContent() {
           .then((p) => {
             setPayment(p);
             if (terminalStatus(p.status)) {
-              setPhase("success");
+              setPhase(successStatus(p.status) ? "success" : "failed");
             } else if (attempt >= MAX_POLL_ATTEMPTS) {
               setPhase("timeout");
             } else {
@@ -178,7 +183,9 @@ function PaymentReturnContent() {
         clearTimeout(timeoutId);
         if (ctrl.signal.aborted) return; // timeout already fired, ignore
         setPayment(result.payment);
-        if (result.verified || terminalStatus(result.payment.status)) {
+        if (terminalStatus(result.payment.status)) {
+          setPhase(successStatus(result.payment.status) ? "success" : "failed");
+        } else if (result.verified) {
           setPhase("success");
         } else {
           // Not yet in a terminal state, fall through to polling
@@ -448,6 +455,45 @@ function PaymentReturnContent() {
                 View payment details
               </Link>
             </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* failed */}
+      {phase === "failed" && payment && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base text-red-600 dark:text-red-400">
+              Payment not completed
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+              <dt className="text-gray-500 dark:text-gray-400">Status</dt>
+              <dd className={`font-medium ${statusTone(payment.status)}`}>
+                {statusLabel(payment.status)}
+              </dd>
+              <dt className="text-gray-500 dark:text-gray-400">Amount</dt>
+              <dd>
+                {formatCurrency(
+                  fromMinorUnits(payment.amount, payment.currency, payment.currencyExponent),
+                  payment.currency,
+                  undefined,
+                  payment.currencyExponent,
+                )}
+              </dd>
+            </dl>
+            <p className="text-sm text-gray-600 dark:text-gray-400">
+              This payment was not confirmed. You can review the payment and try again.
+            </p>
+            <div className="flex gap-3">
+              <Button asChild size="sm">
+                <Link href={`/payments/${payment.id}`}>View payment</Link>
+              </Button>
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/payments">Back to payments</Link>
+              </Button>
+            </div>
           </CardContent>
         </Card>
       )}
