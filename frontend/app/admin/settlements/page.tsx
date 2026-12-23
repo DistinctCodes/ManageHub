@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Play } from "lucide-react";
 import type { SettlementBatchStatus } from "@/lib/admin-api";
 import { listBatches, runSettlement } from "@/lib/admin-api";
@@ -45,6 +45,7 @@ export default function SettlementsPage() {
 }
 
 function SettlementsInner() {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const status = searchParams.get("status") ?? "";
@@ -131,16 +132,19 @@ function SettlementsInner() {
                 <tr
                   key={batch.id}
                   className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/50"
-                  onClick={() => {
-                    if (typeof window !== "undefined") {
-                      window.location.href = `/admin/settlements/${batch.id}`;
-                    }
-                  }}
+                  onClick={() => router.push(`/admin/settlements/${batch.id}`)}
                 >
                   <td className="px-5 py-3">
-                    <Badge className="bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-400">
-                      {batch.mode}
-                    </Badge>
+                    <Link
+                      href={`/admin/settlements/${batch.id}`}
+                      aria-label={`View settlement batch ${batch.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+                    >
+                      <Badge className="bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-400">
+                        {batch.mode}
+                      </Badge>
+                    </Link>
                   </td>
                   <td className="px-5 py-3">
                     <StatusBadge status={batch.status} />

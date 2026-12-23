@@ -6,6 +6,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Sliders, ArrowUpRight, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { UserPicker } from '@/components/admin/entity-pickers';
+import { ConfirmDialog } from '@/components/admin/confirm-dialog';
 import { adjustCredits, markPaymentAsTopUp, sweepPayments } from '@/lib/admin-api';
 import { minorUnitDecimals } from '@/lib/utils';
 
@@ -16,6 +17,7 @@ export default function AdminCreditsManagement() {
   const [adjustmentReason, setAdjustmentReason] = useState('');
   const [currency, setCurrency] = useState('USD');
   const [paymentId, setPaymentId] = useState('');
+  const [confirmSweepOpen, setConfirmSweepOpen] = useState(false);
   // Kept until success or an edit, so a retry cannot post twice.
   const reference = useRef<string | null>(null);
 
@@ -78,7 +80,11 @@ export default function AdminCreditsManagement() {
   };
 
   const handleTriggerSweep = () => {
-    if (!confirm('Are you sure you want to trigger a global payment sweep?')) return;
+    setConfirmSweepOpen(true);
+  };
+
+  const handleConfirmSweep = () => {
+    setConfirmSweepOpen(false);
     sweep.mutate();
   };
 
@@ -196,6 +202,16 @@ export default function AdminCreditsManagement() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmSweepOpen}
+        title="Trigger Global Payment Sweep"
+        description="Are you sure you want to trigger a global payment sweep? This will sweep pending payment gateways immediately."
+        confirmLabel="Execute Global Sweep"
+        pending={sweep.isPending}
+        onConfirm={handleConfirmSweep}
+        onCancel={() => setConfirmSweepOpen(false)}
+      />
     </div>
   );
 }
