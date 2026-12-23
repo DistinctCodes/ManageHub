@@ -41,6 +41,7 @@ const mocks = vi.hoisted(() => ({
     voidPayment: vi.fn(),
   },
   toast: { success: vi.fn(), error: vi.fn() },
+  router: { back: vi.fn(), push: vi.fn(), replace: vi.fn() },
   routeId: "payment-1",
   searchParams: new URLSearchParams(),
 }));
@@ -56,7 +57,7 @@ vi.mock("@/components/admin/settlement-volume-chart", () => ({
 }));
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: mocks.routeId }),
-  useRouter: () => ({ back: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => mocks.router,
   useSearchParams: () => mocks.searchParams,
 }));
 vi.mock("next/link", () => ({
@@ -649,6 +650,21 @@ describe("admin settlements pages", () => {
     mocks.admin.listBatches.mockResolvedValueOnce([]);
     renderPage(<SettlementsPage />);
     expect(await screen.findByText("No settlement batches.")).toBeInTheDocument();
+  });
+
+  it("navigates settlement rows via keyboard-accessible links and router.push", async () => {
+    const user = userEvent.setup();
+    mocks.router.push.mockClear();
+    mocks.admin.listBatches.mockResolvedValueOnce([batch()]);
+    renderPage(<SettlementsPage />);
+
+    const link = await screen.findByRole("link", {
+      name: "View settlement batch batch-1",
+    });
+    expect(link).toHaveAttribute("href", "/admin/settlements/batch-1");
+
+    await user.click(screen.getByText("9,000"));
+    expect(mocks.router.push).toHaveBeenCalledWith("/admin/settlements/batch-1");
   });
 
   it("filters batches from the URL without reloading", async () => {
